@@ -14,6 +14,7 @@ import {
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { usePolling } from '../lib/hooks';
+import { useLive } from '../contexts/LiveContext';
 import {
   formatMs,
   formatNumber,
@@ -33,14 +34,23 @@ import {
   RequestsOverTimeChart,
   TrafficDistributionChart
 } from '../components/Charts';
-import {
-  EmptyState,
-  ErrorBanner,
-  PageLoader
-} from '../components/Feedback';
+import { EmptyState, ErrorBanner, PageLoader } from '../components/Feedback';
 import { OutcomeBadge, StatusCode } from '../components/Badges';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useToast } from '../contexts/ToastContext';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
+} from '@/components/ui/table';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 const WINDOWS = [
   { label: '15 min', windowSec: 900, bucketSec: 30 },
@@ -49,6 +59,7 @@ const WINDOWS = [
 
 export function OverviewPage() {
   const { push } = useToast();
+  const live = useLive();
   const [windowIndex, setWindowIndex] = useState(0);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [checkingAll, setCheckingAll] = useState(false);
@@ -58,10 +69,17 @@ export function OverviewPage() {
   const overview = usePolling(
     (signal) =>
       api.overview(selectedWindow.windowSec, selectedWindow.bucketSec, signal),
-    5_000,
-    [selectedWindow.windowSec, selectedWindow.bucketSec]
+    15_000,
+    [
+      selectedWindow.windowSec,
+      selectedWindow.bucketSec,
+      live.healthRevision,
+      live.stateRevision
+    ]
   );
-  const errors = usePolling((signal) => api.errors(8, signal), 15_000);
+  const errors = usePolling((signal) => api.errors(8, signal), 20_000, [
+    live.healthRevision
+  ]);
 
   const refreshAll = useCallback(() => {
     overview.refresh();
@@ -138,72 +156,73 @@ export function OverviewPage() {
   const summary = data?.summary;
 
   return (
-    <div className="page-stack">
+    <div className="space-y-4">
       {overview.error ? (
         <ErrorBanner message={overview.error} onRetry={overview.refresh} />
       ) : null}
 
       {data?.instance.maintenance.enabled ? (
-        <div className="maintenance-banner" role="status">
-          <AlertTriangle size={19} />
-          <div>
-            <strong>Maintenance mode is active</strong>
-            <span>
+        <Alert className="border-amber-500/35 bg-amber-500/8">
+          <AlertTriangle />
+          <div className="flex-1">
+            <AlertTitle>Maintenance mode is active</AlertTitle>
+            <AlertDescription>
               API traffic is being rejected at the gateway. Administrative
               controls remain available.
-            </span>
+            </AlertDescription>
           </div>
-          <Link to="/settings" className="button small ghost">
-            Manage
-          </Link>
-        </div>
+          <Button asChild variant="outline" size="sm" className="shrink-0">
+            <Link to="/settings">Manage</Link>
+          </Button>
+        </Alert>
       ) : null}
 
-      <div className="toolbar">
-        <div className="toolbar-copy">
-          <div className="strategy-chip">
-            <Zap size={14} />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="success" className="gap-1.5">
+            <Zap className="size-3" />
             {strategyLabel(data?.instance.strategy ?? 'ROUND_ROBIN')}
-          </div>
-          <span className="updated-text">
+          </Badge>
+          <span className="text-muted-foreground text-xs">
             Updated {overview.lastUpdated ? formatRelative(overview.lastUpdated) : '—'}
           </span>
         </div>
-        <div className="toolbar-actions">
-          <div className="segmented" role="group" aria-label="Chart time window">
-            {WINDOWS.map((option, index) => (
-              <button
-                key={option.label}
-                type="button"
-                className={index === windowIndex ? 'active' : ''}
-                onClick={() => setWindowIndex(index)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-          <button
+        <div className="flex flex-wrap items-center gap-2">
+          <Tabs
+            value={String(windowIndex)}
+            onValueChange={(value) => setWindowIndex(Number(value))}
+          >
+            <TabsList>
+              {WINDOWS.map((option, index) => (
+                <TabsTrigger key={option.label} value={String(index)}>
+                  {option.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          <Button
             type="button"
-            className="button ghost"
+            variant="outline"
+            size="sm"
             onClick={refreshAll}
             disabled={overview.loading}
           >
-            <RefreshCw size={15} className={overview.loading ? 'spin' : ''} />
+            <RefreshCw className={overview.loading ? 'animate-spin' : ''} />
             Refresh
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="button primary"
+            size="sm"
             onClick={() => void runAllHealthChecks()}
             disabled={checkingAll}
           >
-            <Zap size={15} />
+            <Zap />
             {checkingAll ? 'Checking…' : 'Run health checks'}
-          </button>
+          </Button>
         </div>
       </div>
 
-      <section className="stat-grid" aria-label="Gateway summary">
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Total requests"
           value={formatNumber(summary?.totalRequests ?? 0)}
@@ -266,7 +285,7 @@ export function OverviewPage() {
         />
       </section>
 
-      <section className="chart-grid" aria-label="Traffic charts">
+      <section className="grid gap-3 xl:grid-cols-3">
         <RequestsOverTimeChart data={data?.series ?? []} />
         <TrafficDistributionChart data={data?.trafficByBackend ?? []} />
         <LatencyChart
@@ -278,21 +297,20 @@ export function OverviewPage() {
         <RecentErrorsPanel errors={errors.data?.items ?? []} />
       </section>
 
-      <section className="section-block">
-        <div className="section-heading">
+      <section className="space-y-3">
+        <div className="flex items-end justify-between gap-3">
           <div>
-            <h2>Backend fleet</h2>
-            <p>
+            <h2 className="text-sm font-semibold">Backend fleet</h2>
+            <p className="text-muted-foreground text-xs">
               Health, circuit and traffic state for each upstream node. Region
-              labels are descriptive; Round Robin weights all healthy nodes
-              equally.
+              labels are descriptive; Round Robin weights all healthy nodes equally.
             </p>
           </div>
-          <Link to="/backends" className="button ghost small">
-            Manage fleet
-          </Link>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/backends">Manage fleet</Link>
+          </Button>
         </div>
-        <div className="backend-grid">
+        <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {(data?.backends ?? []).map((backend) => (
             <BackendCard
               key={backend.id}
@@ -300,82 +318,85 @@ export function OverviewPage() {
               strategy={data?.instance.strategy ?? 'ROUND_ROBIN'}
               busyAction={busyAction}
               onToggle={requestToggle}
-              onHealthCheck={(item) =>
-                void executeBackendAction(item, 'check')
-              }
-              onResetCircuit={(item) =>
-                void executeBackendAction(item, 'reset')
-              }
+              onHealthCheck={(item) => void executeBackendAction(item, 'check')}
+              onResetCircuit={(item) => void executeBackendAction(item, 'reset')}
             />
           ))}
         </div>
       </section>
 
-      <section className="panel">
-        <header className="panel-header">
-          <div className="panel-title">
-            <span className="panel-icon" aria-hidden="true">
-              <Clock3 size={18} />
+      <Card className="gap-0 py-0 shadow-none">
+        <CardHeader className="flex-row items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <span className="bg-muted text-muted-foreground flex size-8 items-center justify-center rounded-lg">
+              <Clock3 className="size-4" />
             </span>
             <div>
-              <h2>Recent requests</h2>
-              <p>Newest completed requests through the gateway</p>
+              <h2 className="text-sm font-semibold">Recent requests</h2>
+              <p className="text-muted-foreground text-xs">
+                Newest completed requests through the gateway
+              </p>
             </div>
           </div>
-          <Link to="/logs" className="button ghost small">
-            Open request log
-          </Link>
-        </header>
-        {(data?.recentRequests ?? []).length === 0 ? (
-          <EmptyState
-            title="Waiting for the first request"
-            message="Client API traffic will appear here once it passes through LCCG-LB."
-          />
-        ) : (
-          <div className="table-scroll">
-            <table className="data-table compact">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Method</th>
-                  <th>Route</th>
-                  <th>Status</th>
-                  <th>Latency</th>
-                  <th>Backend</th>
-                  <th>Region</th>
-                  <th>Outcome</th>
-                </tr>
-              </thead>
-              <tbody>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/logs">Open request log</Link>
+          </Button>
+        </CardHeader>
+        <CardContent className="p-0">
+          {(data?.recentRequests ?? []).length === 0 ? (
+            <EmptyState
+              title="Waiting for the first request"
+              message="Client API traffic will appear here once it passes through LCCG-LB."
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Time</TableHead>
+                  <TableHead>Method</TableHead>
+                  <TableHead>Route</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Latency</TableHead>
+                  <TableHead>Backend</TableHead>
+                  <TableHead>Region</TableHead>
+                  <TableHead>Outcome</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {(data?.recentRequests ?? []).map((request) => (
-                  <tr key={`${request.requestId}-${request.timestamp}`}>
-                    <td data-label="Time" className="mono">
+                  <TableRow key={`${request.requestId}-${request.timestamp}`}>
+                    <TableCell className="text-muted-foreground font-mono text-xs">
                       {new Date(request.timestamp).toLocaleTimeString()}
-                    </td>
-                    <td data-label="Method">
-                      <span className="method-tag">{request.method}</span>
-                    </td>
-                    <td data-label="Route" className="route-cell" title={request.path}>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="neutral" className="font-mono">
+                        {request.method}
+                      </Badge>
+                    </TableCell>
+                    <TableCell
+                      className="max-w-[280px] truncate font-mono text-xs"
+                      title={request.path}
+                    >
                       {request.path}
-                    </td>
-                    <td data-label="Status">
+                    </TableCell>
+                    <TableCell>
                       <StatusCode status={request.status} />
-                    </td>
-                    <td data-label="Latency" className="mono">
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
                       {formatMs(request.durationMs)}
-                    </td>
-                    <td data-label="Backend">{request.backendName ?? '—'}</td>
-                    <td data-label="Region">{request.region ?? '—'}</td>
-                    <td data-label="Outcome">
+                    </TableCell>
+                    <TableCell>{request.backendName ?? '—'}</TableCell>
+                    <TableCell>{request.region ?? '—'}</TableCell>
+                    <TableCell>
                       <OutcomeBadge outcome={request.outcome} />
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
 
       <ConfirmDialog
         open={Boolean(pendingDisable)}
@@ -383,9 +404,9 @@ export function OverviewPage() {
         description={
           <>
             <strong>{pendingDisable?.name}</strong> is the only backend currently
-            eligible to serve traffic. Disabling it will make the gateway return
-            <strong> 503 Service Unavailable</strong> for API requests until
-            another node becomes healthy.
+            eligible to serve traffic. Disabling it will make the gateway return{' '}
+            <strong>503 Service Unavailable</strong> for API requests until another
+            node becomes healthy.
           </>
         }
         tone="danger"

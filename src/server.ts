@@ -120,14 +120,26 @@ server.on('error', (error) => {
   process.exit(1);
 });
 
-server.listen(config.port, '0.0.0.0', () => {
-  gateway.start();
-  gateway.logger.info(
-    {
-      port: config.port,
-      environment: config.nodeEnv,
-      publicBaseUrl: config.publicBaseUrl
-    },
-    'gateway_listening'
-  );
-});
+void gateway
+  .initialize()
+  .then(() => {
+    server.listen(config.port, '0.0.0.0', () => {
+      gateway.start();
+      gateway.logger.info(
+        {
+          port: config.port,
+          environment: config.nodeEnv,
+          publicBaseUrl: config.publicBaseUrl,
+          mongo: gateway.mongo?.status ?? null
+        },
+        'gateway_listening'
+      );
+    });
+  })
+  .catch((error: unknown) => {
+    failStartup(
+      error instanceof Error
+        ? `Gateway initialization failed: ${error.message}`
+        : 'Gateway initialization failed'
+    );
+  });

@@ -86,6 +86,10 @@ export interface Config {
   adminPasswordHash: string;
   superAdminUsername: string;
   superAdminPasswordHash: string;
+  emergencyAdminLoginEnabled: boolean;
+  backendAuthLoginPath: string;
+  backendAuthLogoutPath: string;
+  backendAuthTimeoutMs: number;
   jwtSecret: string;
   authTtlSeconds: number;
   adminCookieSecure: boolean;
@@ -122,6 +126,11 @@ export interface Config {
   metricsRetentionMs: number;
   stateFile: string | null;
   stateSaveDebounceMs: number;
+  mongoUri: string | null;
+  mongoDatabase: string;
+  mongoRequired: boolean;
+  mongoTimeoutMs: number;
+  mongoAuditRetentionDays: number;
   adminUiDir: string;
   shutdownTimeoutMs: number;
   keepAliveTimeoutMs: number;
@@ -176,6 +185,12 @@ const envSchema = z.object({
   ADMIN_JWT_SECRET: z.string().min(32).max(512),
   ADMIN_JWT_TTL_SECONDS: intFromEnv(28_800, 300, 604_800),
   ADMIN_COOKIE_SECURE: z.string().optional(),
+  // Emergency fallback only. Normal control-plane login is authenticated
+  // against the existing backend fleet and accepts only ADMIN/SUPER_ADMIN.
+  ADMIN_EMERGENCY_LOGIN: boolFromEnv(false),
+  BACKEND_AUTH_LOGIN_PATH: z.string().trim().default('/api/v1/auth/login'),
+  BACKEND_AUTH_LOGOUT_PATH: z.string().trim().default('/api/v1/auth/logout'),
+  BACKEND_AUTH_TIMEOUT_MS: intFromEnv(15_000, 1_000, 60_000),
   // Optional and intentionally validated after parsing: an empty or weak
   // operational token must not prevent the gateway from booting. A weak token
   // is disabled (not accepted), and a warning is logged.
@@ -221,6 +236,15 @@ const envSchema = z.object({
 
   STATE_FILE: z.string().trim().optional(),
   STATE_SAVE_DEBOUNCE_MS: intFromEnv(500, 0, 10_000),
+  MONGODB_URI: z.string().trim().optional(),
+  MONGODB_DB: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9._-]+$/, 'MONGODB_DB must be a valid database name')
+    .default('lccg_lb'),
+  MONGODB_REQUIRED: boolFromEnv(false),
+  MONGODB_TIMEOUT_MS: intFromEnv(5_000, 500, 30_000),
+  MONGODB_AUDIT_RETENTION_DAYS: intFromEnv(90, 1, 3_650),
   ADMIN_UI_DIR: z.string().trim().default('admin/dist'),
 
   SHUTDOWN_TIMEOUT_MS: intFromEnv(25_000, 1_000, 120_000),
@@ -326,6 +350,17 @@ function parseCorsOrigins(value: string | undefined): string[] {
       return url.origin;
     });
   return [...new Set(origins)];
+}
+
+function parseMongoUri(value: string | undefined): string | null {
+  if (!value || value.trim() === '') return null;
+  const uri = value.trim();
+  if (!/^mongodb(\+srv)?:\/\/[^/\s]+/i.test(uri)) {
+    throw new ConfigError(
+      'MONGODB_URI must be a valid mongodb:// or mongodb+srv:// connection string'
+    );
+  }
+  return uri;
 }
 
 function parsePublicBaseUrl(value: string | undefined): string | null {
@@ -478,6 +513,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     adminPasswordHash: data.ADMIN_PASSWORD_HASH,
     superAdminUsername: data.SUPER_ADMIN_USERNAME,
     superAdminPasswordHash: data.SUPER_ADMIN_PASSWORD_HASH,
+    emergencyAdminLoginEnabled: data.ADMIN_EMERGENCY_LOGIN,
+    backendAuthLoginPath: data.BACKEND_AUTH_LOGIN_PATH.startsWith('/')
+      ? data.BACKEND_AUTH_LOGIN_PATH
+      : `/${data.BACKEND_AUTH_LOGIN_PATH}`,
+    backendAuthLogoutPath: data.BACKEND_AUTH_LOGOUT_PATH.startsWith('/')
+      ? data.BACKEND_AUTH_LOGOUT_PATH
+      : `/${data.BACKEND_AUTH_LOGOUT_PATH}`,
+    backendAuthTimeoutMs: data.BACKEND_AUTH_TIMEOUT_MS,
     jwtSecret: data.ADMIN_JWT_SECRET,
     authTtlSeconds: data.ADMIN_JWT_TTL_SECONDS,
     adminCookieSecure,
@@ -519,6 +562,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     metricsRetentionMs: data.METRICS_RETENTION_MS,
     stateFile: data.STATE_FILE?.trim() || null,
     stateSaveDebounceMs: data.STATE_SAVE_DEBOUNCE_MS,
+    mongoUri: parseMongoUri(data.MONGODB_URI),
+    mongoDatabase: data.MONGODB_DB,
+    mongoRequired: data.MONGODB_REQUIRED,
+    mongoTimeoutMs: data.MONGODB_TIMEOUT_MS,
+    mongoAuditRetentionDays: data.MONGODB_AUDIT_RETENTION_DAYS,
     adminUiDir: data.ADMIN_UI_DIR,
     shutdownTimeoutMs: data.SHUTDOWN_TIMEOUT_MS,
     keepAliveTimeoutMs: data.KEEP_ALIVE_TIMEOUT_MS,
@@ -528,7 +576,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   };
 }
 
-export function createAdminConfigView(config: Config, strategy: LoadBalancingStrategy): import('./types.js').AdminConfigView {
+export function createAdminConfigView(
+  config: Config,
+  strategy: LoadBalancingStrategy,
+  mongoStatus?: import('./types.js').MongoPersistenceStatus
+): import('./types.js').AdminConfigView {
   return {
     routingStrategy: strategy,
     health: {
@@ -560,11 +612,21 @@ export function createAdminConfigView(config: Config, strategy: LoadBalancingStr
       authTtlSeconds: config.authTtlSeconds,
       statusTokenEnabled: Boolean(config.statusToken),
       backendSharedSecretEnabled: Boolean(config.backendSharedSecret),
-      trustProxy: config.trustProxy
+      trustProxy: config.trustProxy,
+      backendAdminLogin: true,
+      emergencyAdminLoginEnabled: config.emergencyAdminLoginEnabled
     },
     persistence: {
-      enabled: Boolean(config.stateFile),
-      file: config.stateFile
+      enabled: Boolean(config.stateFile || config.mongoUri),
+      file: config.stateFile,
+      mongo: mongoStatus ?? {
+        configured: Boolean(config.mongoUri),
+        connected: false,
+        database: config.mongoUri ? config.mongoDatabase : null,
+        required: config.mongoRequired,
+        error: null
+      },
+      auditRetentionDays: config.mongoAuditRetentionDays
     },
     adminUiEnabled: Boolean(config.adminUiDir)
   };

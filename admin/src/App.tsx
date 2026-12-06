@@ -10,6 +10,7 @@ import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ToastProvider } from './contexts/ToastContext';
+import { LiveProvider } from './contexts/LiveContext';
 import { Layout } from './components/Layout';
 import { PageLoader } from './components/Feedback';
 import { AccessDenied } from './components/AccessDenied';
@@ -19,6 +20,7 @@ import { BackendsPage } from './pages/BackendsPage';
 import { LogsPage } from './pages/LogsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AuditPage } from './pages/AuditPage';
+import { Button } from './components/ui/button';
 
 class ErrorBoundary extends Component<
   { children: ReactNode },
@@ -40,17 +42,19 @@ class ErrorBoundary extends Component<
   override render(): ReactNode {
     if (this.state.error) {
       return (
-        <div className="fatal-error">
-          <div className="fatal-icon"><AlertTriangle size={28} /></div>
-          <h1>The control plane hit an unexpected error</h1>
-          <p>{this.state.error.message}</p>
-          <button
-            type="button"
-            className="button primary"
-            onClick={() => window.location.reload()}
-          >
-            <RefreshCw size={16} /> Reload dashboard
-          </button>
+        <div className="bg-background flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-center">
+          <div className="bg-destructive/12 text-destructive flex size-14 items-center justify-center rounded-2xl">
+            <AlertTriangle className="size-7" />
+          </div>
+          <h1 className="text-xl font-semibold tracking-tight">
+            The control plane hit an unexpected error
+          </h1>
+          <p className="text-muted-foreground max-w-md text-sm">
+            {this.state.error.message}
+          </p>
+          <Button type="button" onClick={() => window.location.reload()}>
+            <RefreshCw /> Reload dashboard
+          </Button>
         </div>
       );
     }
@@ -65,7 +69,11 @@ function ProtectedShell() {
   if (!user) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
-  return <Layout />;
+  return (
+    <LiveProvider>
+      <Layout />
+    </LiveProvider>
+  );
 }
 
 function SuperAdminOnly({ children }: { children: ReactNode }) {

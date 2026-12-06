@@ -12,6 +12,7 @@ import type {
   LoadBalancingStrategy
 } from '../types.js';
 import type { Logger } from '../logger.js';
+import type { MongoStore } from './mongo-store.js';
 
 const STRATEGIES: LoadBalancingStrategy[] = [
   'ROUND_ROBIN',
@@ -23,6 +24,8 @@ export class StateStore {
   private readonly filePath: string | null;
   private state: GatewayState;
   private saveTimer: NodeJS.Timeout | null = null;
+  private mongo: MongoStore | null = null;
+  private readonly changeListeners = new Set<(state: GatewayState) => void>();
 
   constructor(
     private readonly config: Config,
@@ -30,6 +33,35 @@ export class StateStore {
   ) {
     this.filePath = config.stateFile ? resolve(config.stateFile) : null;
     this.state = this.load();
+  }
+
+  attachMongo(store: MongoStore): void {
+    this.mongo = store;
+  }
+
+  async hydrateFromMongo(): Promise<void> {
+    if (!this.mongo) return;
+    const persisted = await this.mongo.loadState();
+    if (persisted) {
+      this.state = this.normalize(persisted, this.defaultState());
+      this.logger.info(
+        { strategy: this.state.routingStrategy, updatedAt: this.state.updatedAt },
+        'state_hydrated_from_mongo'
+      );
+      this.notify();
+      // Mirror the Mongo-authoritative state to the local file so the fallback
+      // remains current if MongoDB is temporarily unavailable on a later boot.
+      this.saveNow();
+      return;
+    }
+    await this.mongo.saveState(this.snapshot());
+  }
+
+  onChange(listener: (state: GatewayState) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => {
+      this.changeListeners.delete(listener);
+    };
   }
 
   get routingStrategy(): LoadBalancingStrategy {
@@ -113,61 +145,7 @@ export class StateStore {
 
     try {
       const parsed = JSON.parse(readFileSync(this.filePath, 'utf8')) as unknown;
-      if (!parsed || typeof parsed !== 'object') return fallback;
-      const candidate = parsed as Partial<GatewayState>;
-      const strategy = STRATEGIES.includes(candidate.routingStrategy as LoadBalancingStrategy)
-        ? (candidate.routingStrategy as LoadBalancingStrategy)
-        : this.config.routingStrategy;
-      const overrides: GatewayState['backendOverrides'] = {};
-      const rawOverrides =
-        candidate.backendOverrides && typeof candidate.backendOverrides === 'object'
-          ? candidate.backendOverrides
-          : {};
-      for (const [id, raw] of Object.entries(rawOverrides)) {
-        if (!this.config.backends.some((backend) => backend.id === id)) continue;
-        if (!raw || typeof raw !== 'object') continue;
-        const value = raw as { enabled?: unknown; weight?: unknown };
-        const override: { enabled?: boolean; weight?: number } = {};
-        if (typeof value.enabled === 'boolean') override.enabled = value.enabled;
-        if (
-          typeof value.weight === 'number' &&
-          Number.isInteger(value.weight) &&
-          value.weight >= 1 &&
-          value.weight <= 100
-        ) {
-          override.weight = value.weight;
-        }
-        if (Object.keys(override).length > 0) overrides[id] = override;
-      }
-      const maintenanceRaw = candidate.maintenance;
-      const maintenance =
-        maintenanceRaw && typeof maintenanceRaw === 'object'
-          ? {
-              enabled: Boolean(maintenanceRaw.enabled),
-              message:
-                typeof maintenanceRaw.message === 'string'
-                  ? maintenanceRaw.message.slice(0, 300)
-                  : 'The API is temporarily unavailable for maintenance.'
-            }
-          : fallback.maintenance;
-      const tokenVersion =
-        typeof candidate.tokenVersion === 'number' &&
-        Number.isInteger(candidate.tokenVersion) &&
-        candidate.tokenVersion >= 0
-          ? candidate.tokenVersion
-          : 0;
-
-      return {
-        version: 1,
-        routingStrategy: strategy,
-        backendOverrides: overrides,
-        tokenVersion,
-        maintenance,
-        updatedAt:
-          typeof candidate.updatedAt === 'string'
-            ? candidate.updatedAt
-            : new Date().toISOString()
-      };
+      return this.normalize(parsed, fallback);
     } catch (error) {
       this.logger.warn(
         { error: error instanceof Error ? error.message : 'unknown error' },
@@ -175,6 +153,64 @@ export class StateStore {
       );
       return fallback;
     }
+  }
+
+  private normalize(parsed: unknown, fallback: GatewayState): GatewayState {
+    if (!parsed || typeof parsed !== 'object') return fallback;
+    const candidate = parsed as Partial<GatewayState>;
+    const strategy = STRATEGIES.includes(candidate.routingStrategy as LoadBalancingStrategy)
+      ? (candidate.routingStrategy as LoadBalancingStrategy)
+      : this.config.routingStrategy;
+    const overrides: GatewayState['backendOverrides'] = {};
+    const rawOverrides =
+      candidate.backendOverrides && typeof candidate.backendOverrides === 'object'
+        ? candidate.backendOverrides
+        : {};
+    for (const [id, raw] of Object.entries(rawOverrides)) {
+      if (!this.config.backends.some((backend) => backend.id === id)) continue;
+      if (!raw || typeof raw !== 'object') continue;
+      const value = raw as { enabled?: unknown; weight?: unknown };
+      const override: { enabled?: boolean; weight?: number } = {};
+      if (typeof value.enabled === 'boolean') override.enabled = value.enabled;
+      if (
+        typeof value.weight === 'number' &&
+        Number.isInteger(value.weight) &&
+        value.weight >= 1 &&
+        value.weight <= 100
+      ) {
+        override.weight = value.weight;
+      }
+      if (Object.keys(override).length > 0) overrides[id] = override;
+    }
+    const maintenanceRaw = candidate.maintenance;
+    const maintenance =
+      maintenanceRaw && typeof maintenanceRaw === 'object'
+        ? {
+            enabled: Boolean(maintenanceRaw.enabled),
+            message:
+              typeof maintenanceRaw.message === 'string'
+                ? maintenanceRaw.message.slice(0, 300)
+                : 'The API is temporarily unavailable for maintenance.'
+          }
+        : fallback.maintenance;
+    const tokenVersion =
+      typeof candidate.tokenVersion === 'number' &&
+      Number.isInteger(candidate.tokenVersion) &&
+      candidate.tokenVersion >= 0
+        ? candidate.tokenVersion
+        : 0;
+
+    return {
+      version: 1,
+      routingStrategy: strategy,
+      backendOverrides: overrides,
+      tokenVersion,
+      maintenance,
+      updatedAt:
+        typeof candidate.updatedAt === 'string'
+          ? candidate.updatedAt
+          : new Date().toISOString()
+    };
   }
 
   private defaultState(): GatewayState {
@@ -193,11 +229,26 @@ export class StateStore {
 
   private touch(): void {
     this.state.updatedAt = new Date().toISOString();
+    this.notify();
     this.scheduleSave();
   }
 
+  private notify(): void {
+    const snapshot = this.snapshot();
+    for (const listener of this.changeListeners) {
+      try {
+        listener(snapshot);
+      } catch (error) {
+        this.logger.warn(
+          { error: error instanceof Error ? error.message : 'unknown error' },
+          'state_change_listener_failed'
+        );
+      }
+    }
+  }
+
   private scheduleSave(): void {
-    if (!this.filePath) return;
+    if (!this.filePath && !this.mongo) return;
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
@@ -207,6 +258,7 @@ export class StateStore {
   }
 
   private saveNow(): void {
+    this.persistMongo();
     if (!this.filePath) return;
     try {
       mkdirSync(dirname(this.filePath), { recursive: true });
@@ -222,5 +274,10 @@ export class StateStore {
         'state_file_save_failed'
       );
     }
+  }
+
+  private persistMongo(): void {
+    if (!this.mongo?.status.connected) return;
+    void this.mongo.saveState(this.snapshot());
   }
 }

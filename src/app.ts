@@ -11,8 +11,11 @@ import { Metrics } from './core/metrics.js';
 import { RequestLogStore } from './core/log-store.js';
 import { StateStore } from './core/state-store.js';
 import { AuditStore } from './core/audit-store.js';
+import { MongoStore } from './core/mongo-store.js';
+import { AdminEventBus } from './core/event-bus.js';
 import { ProxyService } from './core/proxy.js';
 import { AdminAuth } from './auth/admin-auth.js';
+import { BackendAuthService } from './auth/backend-auth.js';
 import {
   createAdminAuthMiddleware,
   createStatusAuthMiddleware
@@ -39,6 +42,9 @@ export interface Gateway {
   logStore: RequestLogStore;
   stateStore: StateStore;
   auth: AdminAuth;
+  eventBus: AdminEventBus;
+  mongo: MongoStore | null;
+  initialize: () => Promise<void>;
   start: () => void;
   beginShutdown: () => void;
   shutdown: () => Promise<void>;
@@ -72,8 +78,53 @@ export function createGateway(
     config.errorLogBufferSize
   );
   const auditStore = new AuditStore(config.auditLogBufferSize);
-  const auth = new AdminAuth(config, stateStore);
-  const healthMonitor = new HealthMonitor(config, registry, logStore, logger);
+  const eventBus = new AdminEventBus();
+  let mongo: MongoStore | null = null;
+
+  auditStore.setSink((entry) => {
+    eventBus.publish('audit', {
+      id: entry.id,
+      actor: entry.actor,
+      role: entry.role,
+      action: entry.action,
+      outcome: entry.outcome,
+      timestamp: entry.timestamp
+    });
+    mongo?.recordAudit(entry);
+  });
+  stateStore.onChange((state) => {
+    eventBus.publish('state', {
+      routingStrategy: state.routingStrategy,
+      maintenance: state.maintenance,
+      tokenVersion: state.tokenVersion,
+      updatedAt: state.updatedAt
+    });
+  });
+
+  const backendAuth = new BackendAuthService(
+    config,
+    registry,
+    balancer,
+    logger
+  );
+  const auth = new AdminAuth(config, stateStore, backendAuth);
+  const healthMonitor = new HealthMonitor(
+    config,
+    registry,
+    logStore,
+    logger,
+    (snapshot) => {
+      eventBus.publish('health', {
+        id: snapshot.id,
+        name: snapshot.name,
+        region: snapshot.region,
+        health: snapshot.health,
+        circuit: snapshot.circuit,
+        responseTimeMs: snapshot.responseTimeMs,
+        lastHealthCheckAt: snapshot.lastHealthCheckAt
+      });
+    }
+  );
   const proxy = new ProxyService(
     config,
     balancer,
@@ -123,6 +174,8 @@ export function createGateway(
       logStore,
       stateStore,
       auditStore,
+      eventBus,
+      getMongo: () => mongo,
       logger,
       rateLimiters
     })
@@ -258,6 +311,21 @@ export function createGateway(
   app.use(errorHandler);
 
   let shutdownPromise: Promise<void> | null = null;
+  let initializePromise: Promise<void> | null = null;
+  const initialize = (): Promise<void> => {
+    if (initializePromise) return initializePromise;
+    initializePromise = (async () => {
+      if (!config.mongoUri) return;
+      const store = new MongoStore(config, logger);
+      mongo = store;
+      await store.connect();
+      if (!store.status.connected) return;
+      stateStore.attachMongo(store);
+      await stateStore.hydrateFromMongo();
+    })();
+    return initializePromise;
+  };
+
   const beginShutdown = (): void => {
     if (shuttingDown) return;
     shuttingDown = true;
@@ -276,7 +344,14 @@ export function createGateway(
     shutdownPromise = (async () => {
       await healthMonitor.stop().catch(() => undefined);
       stateStore.flush();
+      await mongo?.close().catch((error: unknown) => {
+        logger.warn(
+          { error: error instanceof Error ? error.message : 'unknown error' },
+          'mongo_shutdown_failed'
+        );
+      });
       proxy.destroy();
+      backendAuth.destroy();
       logger.info('gateway_shutdown_complete');
     })();
     return shutdownPromise;
@@ -293,6 +368,11 @@ export function createGateway(
     logStore,
     stateStore,
     auth,
+    eventBus,
+    get mongo() {
+      return mongo;
+    },
+    initialize,
     start: () => {
       for (const warning of config.configWarnings) {
         logger.warn({ warning }, 'configuration_warning');
@@ -304,7 +384,8 @@ export function createGateway(
           backendCount: config.backends.length,
           regions: [...new Set(config.backends.map((backend) => backend.region))],
           adminUiAvailable,
-          statePersistence: Boolean(config.stateFile)
+          statePersistence: Boolean(config.stateFile),
+          mongo: mongo?.status ?? null
         },
         'gateway_started'
       );

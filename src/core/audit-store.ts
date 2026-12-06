@@ -5,9 +5,14 @@ import { sanitizeLogText } from '../utils/http.js';
 
 export class AuditStore {
   private readonly entries: RingBuffer<AuditEntry>;
+  private sink: ((entry: AuditEntry) => void) | null = null;
 
   constructor(capacity: number) {
     this.entries = new RingBuffer<AuditEntry>(capacity);
+  }
+
+  setSink(sink: ((entry: AuditEntry) => void) | null): void {
+    this.sink = sink;
   }
 
   record(input: {
@@ -31,6 +36,11 @@ export class AuditStore {
       details: input.details ?? {}
     };
     this.entries.push(entry);
+    try {
+      this.sink?.(entry);
+    } catch {
+      // Persistence and realtime delivery must never block the audit action.
+    }
     return entry;
   }
 

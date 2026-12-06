@@ -11,6 +11,7 @@ import {
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { usePolling } from '../lib/hooks';
+import { useLive } from '../contexts/LiveContext';
 import type { Backend, RoutingResponse } from '../types';
 import {
   formatMs,
@@ -23,6 +24,20 @@ import { CircuitBadge, HealthBadge } from '../components/Badges';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EmptyState, ErrorBanner, PageLoader } from '../components/Feedback';
 import { useToast } from '../contexts/ToastContext';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
+} from '@/components/ui/table';
+import { cn } from '@/lib/utils';
 
 interface FleetData {
   backends: Backend[];
@@ -31,6 +46,7 @@ interface FleetData {
 
 export function BackendsPage() {
   const { push } = useToast();
+  const live = useLive();
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [checkingAll, setCheckingAll] = useState(false);
   const [pendingDisable, setPendingDisable] = useState<Backend | null>(null);
@@ -44,7 +60,8 @@ export function BackendsPage() {
       ]);
       return { backends: backendData.backends, routing };
     },
-    5_000
+    15_000,
+    [live.healthRevision, live.stateRevision]
   );
 
   const refresh = fleet.refresh;
@@ -138,158 +155,188 @@ export function BackendsPage() {
   const weighted = routing?.strategy === 'WEIGHTED_ROUND_ROBIN';
 
   return (
-    <div className="page-stack">
+    <div className="space-y-4">
       {fleet.error ? <ErrorBanner message={fleet.error} onRetry={refresh} /> : null}
 
-      <div className="toolbar">
-        <div className="toolbar-copy">
-          <div className="strategy-chip">
-            <SlidersHorizontal size={14} />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="info" className="gap-1.5">
+            <SlidersHorizontal className="size-3" />
             {strategyLabel(routing?.strategy ?? 'ROUND_ROBIN')}
-          </div>
-          <span className="updated-text">
+          </Badge>
+          <span className="text-muted-foreground text-xs">
             Updated {fleet.lastUpdated ? formatRelative(fleet.lastUpdated) : '—'}
           </span>
         </div>
-        <div className="toolbar-actions">
-          <Link to="/settings" className="button ghost">
-            <SlidersHorizontal size={15} /> Routing settings
-          </Link>
-          <button
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to="/settings">
+              <SlidersHorizontal /> Routing settings
+            </Link>
+          </Button>
+          <Button
             type="button"
-            className="button ghost"
+            variant="outline"
+            size="sm"
             onClick={refresh}
             disabled={fleet.loading}
           >
-            <RefreshCw size={15} className={fleet.loading ? 'spin' : ''} />
+            <RefreshCw className={fleet.loading ? 'animate-spin' : ''} />
             Refresh
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="button primary"
+            size="sm"
             onClick={() => void runAll()}
             disabled={checkingAll}
           >
-            <Zap size={15} />
+            <Zap />
             {checkingAll ? 'Checking…' : 'Check all'}
-          </button>
+          </Button>
         </div>
       </div>
 
-      <div className="info-strip">
-        <Server size={18} />
-        <div>
-          <strong>Controlled fleet</strong>
-          <span>
+      <div className="bg-muted/40 flex items-start gap-3 rounded-xl border px-4 py-3">
+        <Server className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+        <div className="text-xs">
+          <p className="font-medium">Controlled fleet</p>
+          <p className="text-muted-foreground">
             Disabling a backend removes it from new selections immediately.
             In-flight requests continue, and a manual health check can be used
             before returning it to rotation.
-          </span>
+          </p>
         </div>
       </div>
 
-      <section className="panel">
-        <header className="panel-header">
-          <div className="panel-title">
-            <span className="panel-icon" aria-hidden="true">
-              <Server size={18} />
+      <Card className="gap-0 py-0 shadow-none">
+        <CardHeader className="flex-row items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <span className="bg-muted text-muted-foreground flex size-8 items-center justify-center rounded-lg">
+              <Server className="size-4" />
             </span>
             <div>
-              <h2>Registered backends</h2>
-              <p>
+              <h2 className="text-sm font-semibold">Registered backends</h2>
+              <p className="text-muted-foreground text-xs">
                 {backends.filter((item) => item.enabled).length} enabled ·{' '}
-                {backends.filter((item) => item.enabled && item.health === 'healthy').length}{' '}
+                {
+                  backends.filter(
+                    (item) => item.enabled && item.health === 'healthy'
+                  ).length
+                }{' '}
                 healthy · {backends.length} total
               </p>
             </div>
           </div>
-          {weighted ? (
-            <span className="badge info subtle">Weights applied</span>
-          ) : (
-            <span className="badge neutral subtle">Equal round robin</span>
-          )}
-        </header>
+          <Badge variant={weighted ? 'info' : 'neutral'}>
+            {weighted ? 'Weights applied' : 'Equal round robin'}
+          </Badge>
+        </CardHeader>
 
-        {backends.length === 0 ? (
-          <EmptyState
-            title="No backends configured"
-            message="Configure backend URLs through environment variables and restart the gateway."
-          />
-        ) : (
-          <div className="table-scroll">
-            <table className="data-table fleet-table">
-              <thead>
-                <tr>
-                  <th>Backend</th>
-                  <th>Region</th>
-                  <th>Health</th>
-                  <th>Circuit</th>
-                  <th>Latency</th>
-                  <th>Requests</th>
-                  <th>Success</th>
-                  <th>Failures</th>
-                  <th>Weight</th>
-                  <th>Last check</th>
-                  <th className="align-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+        <CardContent className="p-0">
+          {backends.length === 0 ? (
+            <EmptyState
+              title="No backends configured"
+              message="Configure backend URLs through environment variables and restart the gateway."
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Backend</TableHead>
+                  <TableHead>Region</TableHead>
+                  <TableHead>Health</TableHead>
+                  <TableHead>Circuit</TableHead>
+                  <TableHead>Latency</TableHead>
+                  <TableHead>Requests</TableHead>
+                  <TableHead>Success</TableHead>
+                  <TableHead>Failures</TableHead>
+                  <TableHead>Weight</TableHead>
+                  <TableHead>Last check</TableHead>
+                  <TableHead className="bg-card sticky right-0 z-10 text-right">
+                    Actions
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {backends.map((backend) => {
                   const busy = busyAction?.startsWith(backend.id) ?? false;
                   const kind = busyAction?.split(':')[1];
                   const weightValue =
                     weightEdits[backend.id] ?? String(backend.weight);
                   return (
-                    <tr key={backend.id} className={backend.enabled ? '' : 'row-muted'}>
-                      <td data-label="Backend">
-                        <div className="backend-name-cell">
-                          <span className={`node-status-dot ${backend.health}`} />
-                          <div>
-                            <strong>{backend.name}</strong>
-                            <span title={backend.host}>{backend.host}</span>
+                    <TableRow
+                      key={backend.id}
+                      className={cn(!backend.enabled && 'opacity-60')}
+                    >
+                      <TableCell>
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={cn(
+                              'size-2 rounded-full',
+                              backend.health === 'healthy'
+                                ? 'bg-emerald-500'
+                                : backend.health === 'unhealthy'
+                                  ? 'bg-red-500'
+                                  : 'bg-amber-500'
+                            )}
+                          />
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium">{backend.name}</p>
+                            <p
+                              className="text-muted-foreground max-w-[200px] truncate font-mono text-[10px]"
+                              title={backend.host}
+                            >
+                              {backend.host}
+                            </p>
                           </div>
                         </div>
-                      </td>
-                      <td data-label="Region">{backend.region}</td>
-                      <td data-label="Health">
+                      </TableCell>
+                      <TableCell className="text-xs">{backend.region}</TableCell>
+                      <TableCell>
                         <HealthBadge
                           health={backend.health}
                           enabled={backend.enabled}
                         />
-                      </td>
-                      <td data-label="Circuit">
-                        <div className="stacked-badge">
+                      </TableCell>
+                      <TableCell>
+                        <div className="space-y-1">
                           <CircuitBadge state={backend.circuit} />
                           {backend.circuit !== 'closed' ? (
-                            <small>
+                            <p className="text-muted-foreground text-[10px]">
                               {backend.circuitDetails.consecutiveFailures} failures
-                            </small>
+                            </p>
                           ) : null}
                         </div>
-                      </td>
-                      <td data-label="Latency" className="mono">
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
                         {formatMs(backend.responseTimeMs)}
-                      </td>
-                      <td data-label="Requests" className="mono">
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
                         {formatNumber(backend.requestCount)}
-                      </td>
-                      <td data-label="Success" className="mono">
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
                         {formatPercent(backend.successRate)}
-                      </td>
-                      <td data-label="Failures" className="mono">
-                        <span className={backend.failureCount ? 'danger-text' : ''}>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        <span
+                          className={cn(
+                            backend.failureCount > 0 &&
+                              'text-red-600 dark:text-red-400'
+                          )}
+                        >
                           {formatNumber(backend.failureCount)}
                         </span>
-                      </td>
-                      <td data-label="Weight">
-                        <div className="weight-editor">
-                          <input
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1">
+                          <Input
                             type="number"
                             min={1}
                             max={100}
                             step={1}
                             value={weightValue}
                             aria-label={`Routing weight for ${backend.name}`}
+                            className="h-7 w-16 px-2 text-xs"
                             onChange={(event) =>
                               setWeightEdits((current) => ({
                                 ...current,
@@ -297,125 +344,118 @@ export function BackendsPage() {
                               }))
                             }
                           />
-                          <button
+                          <Button
                             type="button"
-                            className="icon-button tiny"
+                            variant="ghost"
+                            size="icon-xs"
                             onClick={() => saveWeight(backend)}
-                            disabled={weightEdits[backend.id] === undefined || busy}
+                            disabled={
+                              weightEdits[backend.id] === undefined || busy
+                            }
                             aria-label={`Save weight for ${backend.name}`}
                             title="Save weight"
                           >
                             {kind === 'weight' ? (
-                              <span className="spinner small" />
+                              <RefreshCw className="animate-spin" />
                             ) : (
-                              <Save size={14} />
+                              <Save />
                             )}
-                          </button>
+                          </Button>
                         </div>
-                      </td>
-                      <td data-label="Last check">
-                        <span
-                          className="muted-text"
-                          title={backend.lastHealthCheckAt ?? undefined}
-                        >
-                          {formatRelative(backend.lastHealthCheckAt)}
-                        </span>
-                        {backend.lastHealthCheckError ? (
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1.5">
                           <span
-                            className="health-error-dot"
-                            title={backend.lastHealthCheckError}
-                          />
-                        ) : null}
-                      </td>
-                      <td data-label="Actions">
-                        <div className="row-actions">
-                          <button
+                            className="text-muted-foreground text-xs"
+                            title={backend.lastHealthCheckAt ?? undefined}
+                          >
+                            {formatRelative(backend.lastHealthCheckAt)}
+                          </span>
+                          {backend.lastHealthCheckError ? (
+                            <span
+                              className="size-1.5 rounded-full bg-amber-500"
+                              title={backend.lastHealthCheckError}
+                            />
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell className="bg-card sticky right-0 z-10">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
                             type="button"
-                            className="icon-button"
+                            variant="ghost"
+                            size="icon-sm"
                             onClick={() => void action(backend, 'check')}
                             disabled={busy}
                             title="Run health check"
                             aria-label={`Run health check for ${backend.name}`}
                           >
-                            {kind === 'check' ? (
-                              <span className="spinner small" />
-                            ) : (
-                              <RefreshCw size={15} />
-                            )}
-                          </button>
-                          <button
+                            <RefreshCw
+                              className={cn(
+                                kind === 'check' && 'animate-spin'
+                              )}
+                            />
+                          </Button>
+                          <Button
                             type="button"
-                            className="icon-button"
+                            variant="ghost"
+                            size="icon-sm"
                             onClick={() => void action(backend, 'reset')}
                             disabled={busy || backend.circuit === 'closed'}
                             title="Reset circuit breaker"
                             aria-label={`Reset circuit breaker for ${backend.name}`}
                           >
-                            {kind === 'reset' ? (
-                              <span className="spinner small" />
-                            ) : (
-                              <RotateCcw size={15} />
-                            )}
-                          </button>
-                          <label
-                            className="switch compact-switch"
-                            title={backend.enabled ? 'Disable backend' : 'Enable backend'}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={backend.enabled}
-                              onChange={(event) =>
-                                requestToggle(backend, event.target.checked)
-                              }
-                              disabled={busy}
-                              aria-label={`${backend.enabled ? 'Disable' : 'Enable'} ${backend.name}`}
-                            />
-                            <span className="switch-thumb" />
-                          </label>
+                            <RotateCcw />
+                          </Button>
+                          <Switch
+                            checked={backend.enabled}
+                            onCheckedChange={(checked) =>
+                              requestToggle(backend, checked)
+                            }
+                            disabled={busy}
+                            aria-label={`${backend.enabled ? 'Disable' : 'Enable'} ${backend.name}`}
+                          />
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
 
-      <div className="policy-grid">
-        <section className="mini-panel">
-          <div className="mini-panel-icon">
-            <SlidersHorizontal size={18} />
-          </div>
-          <h3>Weighted routing</h3>
-          <p>
-            Weights are applied immediately when the strategy is{' '}
-            <strong>Weighted Round Robin</strong>. In equal Round Robin they are
-            stored for later use.
-          </p>
-        </section>
-        <section className="mini-panel">
-          <div className="mini-panel-icon">
-            <Check size={18} />
-          </div>
-          <h3>Health is authoritative</h3>
-          <p>
-            Even when enabled, a backend is excluded until its health checks
-            recover past the configured threshold. Circuit breakers add a second
-            safety layer.
-          </p>
-        </section>
-        <section className="mini-panel">
-          <div className="mini-panel-icon">
-            <Zap size={18} />
-          </div>
-          <h3>Health check budget</h3>
-          <p>
-            Checks run on the configured interval with jitter and bounded
-            concurrency, so the upstream services are never flooded by probes.
-          </p>
-        </section>
+      <div className="grid gap-3 md:grid-cols-3">
+        {[
+          {
+            icon: SlidersHorizontal,
+            title: 'Weighted routing',
+            text: 'Weights are applied immediately when the strategy is Weighted Round Robin. In equal Round Robin they are stored for later use.'
+          },
+          {
+            icon: Check,
+            title: 'Health is authoritative',
+            text: 'Even when enabled, a backend is excluded until health checks recover past the configured threshold. Circuit breakers add a second safety layer.'
+          },
+          {
+            icon: Zap,
+            title: 'Health check budget',
+            text: 'Checks run on the configured interval with jitter and bounded concurrency, so upstream services are never flooded by probes.'
+          }
+        ].map((item) => (
+          <Card key={item.title} className="gap-0 py-0 shadow-none">
+            <CardContent className="space-y-2 px-4 py-4">
+              <span className="bg-primary/10 text-primary flex size-8 items-center justify-center rounded-lg">
+                <item.icon className="size-4" />
+              </span>
+              <p className="text-sm font-medium">{item.title}</p>
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                {item.text}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
       <ConfirmDialog

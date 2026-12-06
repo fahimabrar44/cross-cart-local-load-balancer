@@ -90,7 +90,13 @@ export interface AuditEntry {
 
 export interface AdminIdentity {
   username: string;
+  name: string;
   role: AdminRole;
+  authSource: AdminAuthSource;
+  backendId: string | null;
+  backendName: string | null;
+  region: string | null;
+  backendRole: string | null;
   expiresAt: string;
   tokenVersion: number;
   csrfToken: string;
@@ -172,6 +178,15 @@ export interface GatewaySummary {
   uptimeSeconds: number;
 }
 
+export type AdminAuthSource = 'backend' | 'emergency';
+
+export interface BackendAdminInfo {
+  backendId: string;
+  backendName: string;
+  region: string;
+  backendRole: string;
+}
+
 export interface AdminConfigView {
   routingStrategy: LoadBalancingStrategy;
   health: {
@@ -204,10 +219,22 @@ export interface AdminConfigView {
     statusTokenEnabled: boolean;
     backendSharedSecretEnabled: boolean;
     trustProxy: number;
+    backendAdminLogin: boolean;
+    emergencyAdminLoginEnabled: boolean;
   };
   persistence: {
     enabled: boolean;
     file: string | null;
+    mongo: MongoPersistenceStatus;
+    auditRetentionDays: number;
   };
   adminUiEnabled: boolean;
+}
+
+export interface MongoPersistenceStatus {
+  configured: boolean;
+  connected: boolean;
+  database: string | null;
+  required: boolean;
+  error: string | null;
 }

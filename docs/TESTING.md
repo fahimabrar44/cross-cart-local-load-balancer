@@ -18,9 +18,9 @@ The integration suite spins up real loopback HTTP mock backends and a real gatew
 ## 2. Executed result (2026-12-06)
 
 ```text
-Test Files  6 passed (6)
-Tests       32 passed (32)
-Duration    ~6.0s
+Test Files  7 passed (7)
+Tests       37 passed (37)
+Duration    ~20s (includes Mongo unreachable-timeout fallback)
 ```
 
 | File | Tests | Focus |
@@ -28,7 +28,8 @@ Duration    ~6.0s
 | `tests/balancer.test.ts` | 4 | Round Robin, concurrency, weighted, least connections |
 | `tests/health-failover.test.ts` | 5 | Health JSON validation, exclusion, recovery, all-down, readiness, circuit breaker |
 | `tests/proxy.test.ts` | 11 | Safe retries, no duplicate POST, streaming, multipart, limits, CORS, rate limit, proxy fidelity, telemetry path normalization |
-| `tests/auth.test.ts` | 9 | Login, cookies, CSRF, roles, bearer, status token, weak-token startup safety, config redaction, backend disable, maintenance, revocation |
+| `tests/auth.test.ts` | 13 | Backend login, role mapping, 2FA, unauthorized roles, emergency fallback, cookies, CSRF, bearer, status token, config redaction, maintenance, revocation, SSE |
+| `tests/mongo-fallback.test.ts` | 1 | Control plane survives an unreachable MongoDB and reports degraded persistence |
 | `tests/vercel-proxy.test.ts` | 2 | Vercel same-origin login/cookie/CSRF relay, path validation, missing config |
 | `tests/shutdown.test.ts` | 1 | In-flight drain + new connections refused |
 
@@ -45,7 +46,9 @@ Duration    ~6.0s
 | No duplicate shipment creation | POST to `/api/v1/parcels/` hits exactly one backend even with `Idempotency-Key`; second backend receives zero |
 | Telemetry privacy | Tracking number and query value are not retained in request-log paths; parameterized path becomes `:id` |
 | Vercel split deployment | Same-origin proxy forwards login cookies and authenticated requests; external admin paths are rejected |
-| Authentication | missing/invalid credentials, cookie flags, CSRF, admin vs superadmin, bearer, status token |
+| Authentication | backend role mapping (`ADMIN`/`SUPER_ADMIN`), unauthorized-role rejection, 2FA challenge, emergency-login gating, missing/invalid credentials, cookie flags, CSRF, admin vs superadmin, bearer, status token |
+| Realtime | authenticated SSE snapshot/state events; anonymous stream rejected |
+| Persistence fallback | unreachable MongoDB does not stop the control plane; degraded status exposed |
 | Rate limiting | 3 allowed / 4th 429 with `Retry-After` |
 | Request/response preservation | method, encoded query, body, auth/custom headers, status, JSON body, custom response header, cookies, CORS isolation |
 | Multipart uploads | boundary and file content preserved |
@@ -159,7 +162,7 @@ Docker was **not installed** in the authoring environment, so `docker build` / `
 - `npm run build:server`
 - `npm run typecheck:admin`
 - `npm run build:admin`
-- `npm test` (32/32)
+- `npm test` (37/37)
 - local benchmark
 - live read-only proxy check
 

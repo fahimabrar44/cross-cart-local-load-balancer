@@ -2,8 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   ADMIN_PASSWORD,
   ADMIN_USERNAME,
+  MERCHANT_ROLE_PASSWORD,
+  MERCHANT_ROLE_USERNAME,
   SUPER_ADMIN_PASSWORD,
   SUPER_ADMIN_USERNAME,
+  TWO_FACTOR_PASSWORD,
+  TWO_FACTOR_USERNAME,
   startTestGateway,
   type LoginCapture,
   type TestGatewayHarness
@@ -64,6 +68,35 @@ describe('Administrator authentication and authorization', () => {
     expect(badLogin.cookieHeader).toBe('');
   });
 
+  it('rejects backend roles other than ADMIN and SUPER_ADMIN', async () => {
+    const { harness } = await setup();
+    const login = await harness.login(
+      MERCHANT_ROLE_USERNAME,
+      MERCHANT_ROLE_PASSWORD
+    );
+    expect(login.status).toBe(403);
+    expect(login.body.code).toBe('ACCOUNT_NOT_AUTHORIZED');
+    expect(login.cookieHeader).toBe('');
+  });
+
+  it('supports the backend 2FA challenge without creating a session early', async () => {
+    const { harness } = await setup();
+
+    const challenge = await harness.login(TWO_FACTOR_USERNAME, TWO_FACTOR_PASSWORD);
+    expect(challenge.status).toBe(428);
+    expect(challenge.body.code).toBe('TWO_FACTOR_REQUIRED');
+    expect(challenge.cookieHeader).toBe('');
+
+    const verified = await harness.login(
+      TWO_FACTOR_USERNAME,
+      TWO_FACTOR_PASSWORD,
+      { totpCode: '123456' }
+    );
+    expect(verified.status).toBe(200);
+    expect(verified.body.user?.role).toBe('admin');
+    expect(verified.cookieHeader).toContain('lccg_admin=');
+  });
+
   it('issues secure HTTP-only cookies and enforces CSRF for cookie mutations', async () => {
     const { harness } = await setup();
     const login = await harness.login(ADMIN_USERNAME, ADMIN_PASSWORD);
@@ -119,7 +152,7 @@ describe('Administrator authentication and authorization', () => {
     const tokenResponse = await fetch(`${harness.baseUrl}/lb/admin/auth/token`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: ADMIN_USERNAME, password: ADMIN_PASSWORD })
+      body: JSON.stringify({ identifier: ADMIN_USERNAME, password: ADMIN_PASSWORD })
     });
     expect(tokenResponse.status).toBe(200);
     const tokenBody = (await tokenResponse.json()) as {
@@ -312,5 +345,91 @@ describe('Administrator authentication and authorization', () => {
     expect(after.status).toBe(401);
     const afterBody = (await after.json()) as { code: string };
     expect(afterBody.code).toBe('ADMIN_SESSION_INVALID');
+  });
+
+  it('exposes emergency env-account login only when explicitly enabled', async () => {
+    const { harness } = await setup();
+    const disabled = await fetch(`${harness.baseUrl}/lb/admin/auth/emergency`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: ADMIN_USERNAME, password: ADMIN_PASSWORD })
+    });
+    expect(disabled.status).toBe(404);
+    const disabledBody = (await disabled.json()) as { code: string };
+    expect(disabledBody.code).toBe('EMERGENCY_LOGIN_DISABLED');
+
+    const mock = await startMockBackend({ name: 'emergency-backend' });
+    backends.push(mock);
+    const emergencyHarness = await startTestGateway({
+      backends: [
+        { id: 'emergency-backend', name: 'emergency-backend', url: mock.url }
+      ],
+      env: { ADMIN_EMERGENCY_LOGIN: 'true' }
+    });
+    harnesses.push(emergencyHarness);
+
+    const enabled = await fetch(
+      `${emergencyHarness.baseUrl}/lb/admin/auth/emergency`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          username: ADMIN_USERNAME,
+          password: ADMIN_PASSWORD
+        })
+      }
+    );
+    expect(enabled.status).toBe(200);
+    const body = (await enabled.json()) as {
+      user: { role: string; authSource: string; backendId: string | null };
+    };
+    expect(body.user.role).toBe('admin');
+    expect(body.user.authSource).toBe('emergency');
+    expect(body.user.backendId).toBeNull();
+  });
+
+  it('streams authenticated admin change events and rejects anonymous streams', async () => {
+    const { harness } = await setup();
+    const anonymous = await fetch(`${harness.baseUrl}/lb/admin/events`);
+    expect(anonymous.status).toBe(401);
+
+    const login = await harness.login(ADMIN_USERNAME, ADMIN_PASSWORD);
+    const controller = new AbortController();
+    const events = await fetch(`${harness.baseUrl}/lb/admin/events`, {
+      headers: { cookie: login.cookieHeader },
+      signal: controller.signal
+    });
+    expect(events.status).toBe(200);
+    expect(events.headers.get('content-type')).toContain('text/event-stream');
+
+    const reader = events.body?.getReader();
+    expect(reader).toBeTruthy();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const readUntil = async (needle: string): Promise<void> => {
+      const deadline = Date.now() + 5_000;
+      while (!buffer.includes(needle) && Date.now() < deadline) {
+        const chunk = await reader!.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      expect(buffer).toContain(needle);
+    };
+
+    await readUntil('event: snapshot');
+
+    const change = await fetch(`${harness.baseUrl}/lb/admin/routing`, {
+      method: 'PATCH',
+      headers: {
+        ...authHeaders(login),
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ strategy: 'LEAST_CONNECTIONS' })
+    });
+    expect(change.status).toBe(200);
+
+    await readUntil('event: state');
+    expect(buffer).toContain('LEAST_CONNECTIONS');
+    controller.abort();
   });
 });

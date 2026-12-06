@@ -1,6 +1,6 @@
 # LCCG-LB Admin Dashboard
 
-React 19 + Vite admin control plane for the LCCG-LB gateway.
+React 19 + Vite admin control plane for the LCCG-LB gateway, built with **shadcn/ui**, Tailwind CSS, Radix primitives and Recharts.
 
 The same build is used in two deployment modes:
 
@@ -27,7 +27,7 @@ Set these in **Vercel → Project → Settings → Environment Variables** for P
 | `VITE_BASE_PATH` | `/` | Public build-time |
 | `VITE_ADMIN_API_ROOT` | `/api/gateway` | Public build-time |
 | `VITE_ADMIN_API_PROXY` | `1` | Public build-time |
-| `GATEWAY_ORIGIN` | `https://<your-lccg-lb>.onrender.com` | Server-only |
+| `GATEWAY_ORIGIN` | `https://lccg-main.onrender.com` | Server-only |
 
 `GATEWAY_ORIGIN` must be the HTTPS Render gateway origin, with no path or trailing route. The function validates it and only proxies `/lb/admin/*`.
 
@@ -58,8 +58,9 @@ The browser sends the target admin path in `X-Admin-Api-Path`. The function:
 
 ### Operational notes
 
-- Only Admin and Super Admin credentials work; the admin accounts live in the Render gateway environment.
+- Only backend accounts with `ADMIN` or `SUPER_ADMIN` roles work. Login is verified against a healthy LCCG backend; the dashboard also supports backend TOTP/recovery codes. Emergency gateway accounts are disabled unless `ADMIN_EMERGENCY_LOGIN=true` on Render.
 - The gateway's admin/login rate limit sees the Vercel function's egress IP, not individual admin browser IPs, because the API is server-proxied. If you operate many administrators or expect login lockout noise, tune `ADMIN_RATE_LIMIT_MAX` and `LOGIN_RATE_LIMIT_MAX` on Render, or use the Render-served `/admin` dashboard instead.
+- The dashboard opens an authenticated SSE feed at `/lb/admin/events`. Vercel functions may close long-lived responses at their execution limit; the client reconnects automatically and keeps polling as a fallback.
 - The Render-bundled dashboard at `https://<gateway>/admin` remains available as a same-origin fallback.
 - The Vercel proxy forwards only `/lb/admin/*`. It is not a proxy for `/api/v1/*` business traffic.
 - If a **business frontend** on Vercel calls the gateway directly, add its exact origin to the gateway's `CORS_ORIGINS`. Admin proxy calls deliberately strip browser Origin/Referer.

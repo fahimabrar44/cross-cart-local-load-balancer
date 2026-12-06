@@ -44,7 +44,7 @@ describe('Vercel same-origin admin proxy', () => {
           'x-vercel-id': 'test'
         },
         body: JSON.stringify({
-          username: ADMIN_USERNAME,
+          identifier: ADMIN_USERNAME,
           password: ADMIN_PASSWORD
         })
       })
@@ -75,6 +75,27 @@ describe('Vercel same-origin admin proxy', () => {
     const meBody = (await meResponse.json()) as { user: { username: string } };
     expect(meBody.user.username).toBe(ADMIN_USERNAME);
     expect(harness.gateway.registry.totalCount).toBe(1);
+
+    const eventsResponse = await proxy.fetch(
+      new Request('https://admin.example/api/gateway', {
+        headers: {
+          cookie: cookieHeader,
+          'x-admin-api-path': '/lb/admin/events'
+        }
+      })
+    );
+    expect(eventsResponse.status).toBe(200);
+    expect(eventsResponse.headers.get('content-type')).toContain(
+      'text/event-stream'
+    );
+    const reader = eventsResponse.body?.getReader();
+    expect(reader).toBeTruthy();
+    const firstChunk = await reader!.read();
+    expect(firstChunk.done).toBe(false);
+    expect(new TextDecoder().decode(firstChunk.value)).toContain(
+      'event: snapshot'
+    );
+    await reader!.cancel();
   });
 
   it('rejects paths outside /lb/admin and missing gateway configuration', async () => {

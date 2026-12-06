@@ -8,13 +8,17 @@ function arg(name, fallback) {
 const baseUrl = (arg('url', process.env.SMOKE_BASE_URL ?? '')).replace(/\/$/, '');
 if (!baseUrl) {
   console.error(
-    'Usage: node scripts/smoke-test.mjs --url https://lccg-lb.onrender.com [--status-token TOKEN]'
+    'Usage: node scripts/smoke-test.mjs --url https://lccg-main.onrender.com [--status-token TOKEN]'
   );
   process.exit(1);
 }
 
-const username = process.env.SMOKE_ADMIN_USERNAME;
+const identifier =
+  process.env.SMOKE_ADMIN_IDENTIFIER ??
+  process.env.SMOKE_ADMIN_USERNAME;
 const password = process.env.SMOKE_ADMIN_PASSWORD;
+const totpCode = process.env.SMOKE_ADMIN_TOTP;
+const recoveryCode = process.env.SMOKE_ADMIN_RECOVERY_CODE;
 const statusToken = arg('status-token', process.env.SMOKE_STATUS_TOKEN ?? '');
 const timeout = Number(arg('timeout-ms', '15000'));
 const results = [];
@@ -91,12 +95,17 @@ async function main() {
     }
   }
 
-  if (username && password) {
+  if (identifier && password) {
     try {
       const login = await request('/lb/admin/auth/login', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ username, password })
+        body: JSON.stringify({
+          identifier,
+          password,
+          ...(totpCode ? { totpCode } : {}),
+          ...(recoveryCode ? { recoveryCode } : {})
+        })
       });
       const loginBody = await login.json();
       const headers = login.headers;
@@ -138,7 +147,7 @@ async function main() {
     }
   } else {
     process.stdout.write(
-      'SKIP  authenticated admin checks (set SMOKE_ADMIN_USERNAME and SMOKE_ADMIN_PASSWORD)\n'
+      'SKIP  authenticated admin checks (set SMOKE_ADMIN_IDENTIFIER and SMOKE_ADMIN_PASSWORD; optional SMOKE_ADMIN_TOTP or SMOKE_ADMIN_RECOVERY_CODE)\n'
     );
   }
 

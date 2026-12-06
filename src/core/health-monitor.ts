@@ -25,7 +25,8 @@ export class HealthMonitor {
     private readonly config: Config,
     private readonly registry: BackendRegistry,
     private readonly logStore: RequestLogStore,
-    private readonly logger: Logger
+    private readonly logger: Logger,
+    private readonly onSnapshot?: (snapshot: BackendSnapshot) => void
   ) {
     this.httpAgent = new http.Agent({
       keepAlive: true,
@@ -151,7 +152,7 @@ export class HealthMonitor {
           'backend_health_check_ok'
         );
       }
-      return backend.snapshot();
+      return this.emit(backend);
     }
 
     const transition = backend.recordHealthFailure(
@@ -195,7 +196,20 @@ export class HealthMonitor {
         'backend_health_check_failed'
       );
     }
-    return backend.snapshot();
+    return this.emit(backend);
+  }
+
+  private emit(backend: BackendRuntime): BackendSnapshot {
+    const snapshot = backend.snapshot();
+    try {
+      this.onSnapshot?.(snapshot);
+    } catch (error) {
+      this.logger.warn(
+        { error: error instanceof Error ? error.message : 'unknown error' },
+        'health_snapshot_listener_failed'
+      );
+    }
+    return snapshot;
   }
 
   private scheduleNext(): void {

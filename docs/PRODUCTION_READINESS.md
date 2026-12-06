@@ -22,13 +22,16 @@ Do not mark LCCG-LB production-ready until every applicable item is verified in 
 
 ## B. Secrets and accounts
 
-- [ ] Unique Admin password generated and stored in a password manager
-- [ ] Unique Super Admin password generated and stored separately
-- [ ] Both hashes generated with `npm run hash-password`
+- [ ] Backend `ADMIN` or `SUPER_ADMIN` test account available; login and 2FA verified through `/admin`
+- [ ] Emergency Admin password generated and stored in a password manager, or emergency login intentionally left disabled
+- [ ] Emergency Super Admin password generated and stored separately
+- [ ] Both emergency hashes generated with `npm run hash-password`
+- [ ] `ADMIN_EMERGENCY_LOGIN=false` unless break-glass access is explicitly required
 - [ ] No placeholder hashes/JWT secret in runtime environment
 - [ ] `ADMIN_JWT_SECRET` is 32+ random bytes (64 hex recommended)
 - [ ] `LB_STATUS_TOKEN` generated for uptime monitoring
 - [ ] `BACKEND_SHARED_SECRET` generated if the backend rollout is ready
+- [ ] Optional `MONGODB_URI` points to a separate control-plane database, not the business API database
 - [ ] Render/GitHub accounts protected with 2FA
 - [ ] No secrets in Git history, build args, frontend bundles, or logs
 
@@ -44,6 +47,7 @@ Do not mark LCCG-LB production-ready until every applicable item is verified in 
 - [ ] Auto-deploy branch confirmed
 - [ ] Persistent disk 1 GB mounted at `/app/data`
 - [ ] `STATE_FILE=/app/data/gateway-state.json`
+- [ ] `MONGODB_URI` set if durable audit/state is required; `MONGODB_REQUIRED=false` unless Mongo is a hard dependency
 - [ ] `ADMIN_UI_DIR=/app/admin/dist`
 - [ ] `NODE_ENV=production`
 - [ ] `ADMIN_COOKIE_SECURE=true`
@@ -137,7 +141,7 @@ Do not mark LCCG-LB production-ready until every applicable item is verified in 
 
 - [ ] Staging smoke test passes (`npm run smoke`)
 - [ ] Live read-only check passes
-- [ ] Integration suite passes (32/32)
+- [ ] Integration suite passes (37/37)
 - [ ] Docker image built and tested in target environment
 - [ ] Security sign-off obtained
 - [ ] Operations owner and escalation path assigned

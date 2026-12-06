@@ -39,6 +39,9 @@ import {
   formatTime
 } from '../lib/format';
 import { EmptyState } from './Feedback';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 
 export const PALETTE = [
   '#16a36a',
@@ -67,19 +70,23 @@ function ChartShell({
   className?: string;
 }) {
   return (
-    <section className={`panel chart-panel ${className}`}>
-      <header className="panel-header">
-        <div className="panel-title">
-          <span className="panel-icon" aria-hidden="true">{icon}</span>
-          <div>
-            <h2>{title}</h2>
-            {subtitle ? <p>{subtitle}</p> : null}
+    <Card className={cn('gap-0 py-0 shadow-none', className)}>
+      <CardHeader className="flex-row items-center justify-between gap-3 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="bg-primary/10 text-primary flex size-8 shrink-0 items-center justify-center rounded-lg">
+            {icon}
+          </span>
+          <div className="min-w-0">
+            <h2 className="truncate text-sm font-semibold">{title}</h2>
+            {subtitle ? (
+              <p className="text-muted-foreground truncate text-xs">{subtitle}</p>
+            ) : null}
           </div>
         </div>
         {action}
-      </header>
-      <div className="chart-content">{children}</div>
-    </section>
+      </CardHeader>
+      <CardContent className="px-3 py-3">{children}</CardContent>
+    </Card>
   );
 }
 
@@ -120,39 +127,58 @@ function ChartTooltip({
   const displayLabel =
     labelFormatter && label !== undefined ? labelFormatter(label) : label;
   return (
-    <div className="chart-tooltip">
+    <div className="bg-popover text-popover-foreground min-w-36 rounded-lg border px-3 py-2 text-xs shadow-md">
       {displayLabel !== undefined ? (
-        <div className="chart-tooltip-label">{String(displayLabel)}</div>
-      ) : null}
-      {payload.map((entry, index) => (
-        <div className="chart-tooltip-row" key={`${entry.dataKey ?? entry.name}-${index}`}>
-          <span
-            className="chart-tooltip-dot"
-            style={{ backgroundColor: entry.color ?? PALETTE[index % PALETTE.length] }}
-          />
-          <span>{entry.name}</span>
-          <strong>{formatTooltipValue(entry.value, kind)}</strong>
+        <div className="text-muted-foreground mb-1 text-[10px] font-medium tracking-wide uppercase">
+          {String(displayLabel)}
         </div>
-      ))}
+      ) : null}
+      <div className="space-y-1">
+        {payload.map((entry, index) => (
+          <div
+            className="flex items-center gap-2"
+            key={`${entry.dataKey ?? entry.name}-${index}`}
+          >
+            <span
+              className="size-2 rounded-full"
+              style={{
+                backgroundColor: entry.color ?? PALETTE[index % PALETTE.length]
+              }}
+            />
+            <span className="text-muted-foreground flex-1">{entry.name}</span>
+            <strong className="font-mono">
+              {formatTooltipValue(entry.value, kind)}
+            </strong>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-export function RequestsOverTimeChart({ data }: { data: SeriesPoint[] }) {
+function useChartColors() {
   const { theme } = useTheme();
-  const axis = theme === 'dark' ? '#7d9a8a' : '#64796c';
-  const grid = theme === 'dark' ? 'rgba(126,154,138,0.14)' : 'rgba(89,112,99,0.12)';
+  return {
+    axis: theme === 'dark' ? '#8aa396' : '#64796c',
+    grid:
+      theme === 'dark' ? 'rgba(138,163,150,0.16)' : 'rgba(89,112,99,0.12)',
+    cursor: 'rgba(22,163,106,0.07)'
+  };
+}
+
+export function RequestsOverTimeChart({ data }: { data: SeriesPoint[] }) {
+  const { axis, grid } = useChartColors();
   const nonEmpty = data.some((point) => point.total > 0);
 
   return (
     <ChartShell
       title="Requests over time"
       subtitle="Successful and failed requests by interval"
-      icon={<Activity size={19} />}
-      className="span-8"
+      icon={<Activity className="size-4" />}
+      className="xl:col-span-2"
     >
       {nonEmpty ? (
-        <div className="chart-body">
+        <div className="h-[260px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={data} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
               <defs>
@@ -230,7 +256,7 @@ export function RequestsOverTimeChart({ data }: { data: SeriesPoint[] }) {
         <EmptyState
           title="No traffic in this window"
           message="Requests will appear here as soon as the gateway starts proxying traffic."
-          icon={<Activity size={22} />}
+          icon={<Activity className="size-5" />}
         />
       )}
     </ChartShell>
@@ -238,25 +264,22 @@ export function RequestsOverTimeChart({ data }: { data: SeriesPoint[] }) {
 }
 
 export function TrafficDistributionChart({ data }: { data: BackendTraffic[] }) {
-  const { theme } = useTheme();
-  const axis = theme === 'dark' ? '#7d9a8a' : '#64796c';
-  const grid = theme === 'dark' ? 'rgba(126,154,138,0.14)' : 'rgba(89,112,99,0.12)';
+  const { axis, grid, cursor } = useChartColors();
   const nonEmpty = data.some((item) => item.count > 0);
 
   return (
     <ChartShell
       title="Traffic distribution"
       subtitle="Requests by backend in this window"
-      icon={<Server size={19} />}
-      className="span-4"
+      icon={<Server className="size-4" />}
     >
       {nonEmpty ? (
-        <div className="chart-body">
+        <div className="h-[260px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={data}
               layout="vertical"
-              margin={{ top: 4, right: 18, left: 2, bottom: 0 }}
+              margin={{ top: 4, right: 14, left: 2, bottom: 0 }}
             >
               <CartesianGrid stroke={grid} horizontal={false} />
               <XAxis
@@ -269,12 +292,12 @@ export function TrafficDistributionChart({ data }: { data: BackendTraffic[] }) {
               <YAxis
                 type="category"
                 dataKey="name"
-                width={72}
+                width={68}
                 tick={{ fill: axis, fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
               />
-              <Tooltip content={<ChartTooltip />} cursor={{ fill: 'rgba(22,163,106,0.06)' }} />
+              <Tooltip content={<ChartTooltip />} cursor={{ fill: cursor }} />
               <Bar dataKey="count" name="Requests" radius={[0, 6, 6, 0]} barSize={16}>
                 {data.map((entry, index) => (
                   <Cell key={entry.id} fill={PALETTE[index % PALETTE.length]} />
@@ -287,7 +310,7 @@ export function TrafficDistributionChart({ data }: { data: BackendTraffic[] }) {
         <EmptyState
           title="No backend traffic yet"
           message="Traffic distribution appears after the first proxied request."
-          icon={<Server size={22} />}
+          icon={<Server className="size-5" />}
         />
       )}
     </ChartShell>
@@ -301,9 +324,7 @@ export function LatencyChart({
   backends: Backend[];
   traffic: BackendTraffic[];
 }) {
-  const { theme } = useTheme();
-  const axis = theme === 'dark' ? '#7d9a8a' : '#64796c';
-  const grid = theme === 'dark' ? 'rgba(126,154,138,0.14)' : 'rgba(89,112,99,0.12)';
+  const { axis, grid, cursor } = useChartColors();
   const trafficMap = new Map(traffic.map((item) => [item.id, item]));
   const data = backends.map((backend) => ({
     name: backend.name,
@@ -317,11 +338,10 @@ export function LatencyChart({
     <ChartShell
       title="Backend latency"
       subtitle="Average response time per node"
-      icon={<Timer size={19} />}
-      className="span-6"
+      icon={<Timer className="size-4" />}
     >
       {nonEmpty ? (
-        <div className="chart-body">
+        <div className="h-[260px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
               <CartesianGrid stroke={grid} vertical={false} />
@@ -337,7 +357,10 @@ export function LatencyChart({
                 axisLine={false}
                 tickFormatter={(value: number) => `${Math.round(value)}`}
               />
-              <Tooltip content={<ChartTooltip kind="ms" />} cursor={{ fill: 'rgba(22,163,106,0.06)' }} />
+              <Tooltip
+                content={<ChartTooltip kind="ms" />}
+                cursor={{ fill: cursor }}
+              />
               <Bar dataKey="latency" name="Latency" radius={[6, 6, 0, 0]} barSize={30}>
                 {data.map((entry, index) => (
                   <Cell
@@ -359,7 +382,7 @@ export function LatencyChart({
         <EmptyState
           title="No latency samples"
           message="Latency comparison appears after backends serve requests."
-          icon={<Timer size={22} />}
+          icon={<Timer className="size-5" />}
         />
       )}
     </ChartShell>
@@ -367,9 +390,7 @@ export function LatencyChart({
 }
 
 export function ErrorRateChart({ data }: { data: SeriesPoint[] }) {
-  const { theme } = useTheme();
-  const axis = theme === 'dark' ? '#7d9a8a' : '#64796c';
-  const grid = theme === 'dark' ? 'rgba(126,154,138,0.14)' : 'rgba(89,112,99,0.12)';
+  const { axis, grid } = useChartColors();
   const chartData = data.map((point) => ({
     ...point,
     errorPercent: Math.round(point.errorRate * 10_000) / 100
@@ -380,11 +401,10 @@ export function ErrorRateChart({ data }: { data: SeriesPoint[] }) {
     <ChartShell
       title="Error rate history"
       subtitle="Share of responses returning 5xx"
-      icon={<AlertTriangle size={19} />}
-      className="span-6"
+      icon={<AlertTriangle className="size-4" />}
     >
       {nonEmpty ? (
-        <div className="chart-body">
+        <div className="h-[260px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={chartData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
               <CartesianGrid stroke={grid} vertical={false} />
@@ -429,7 +449,7 @@ export function ErrorRateChart({ data }: { data: SeriesPoint[] }) {
         <EmptyState
           title="No errors recorded"
           message="The error timeline will populate as requests are served."
-          icon={<AlertTriangle size={22} />}
+          icon={<AlertTriangle className="size-5" />}
         />
       )}
     </ChartShell>
@@ -443,12 +463,11 @@ export function RegionChart({ data }: { data: RegionTraffic[] }) {
     <ChartShell
       title="Regional traffic"
       subtitle="Distribution across gateway regions"
-      icon={<Globe2 size={19} />}
-      className="span-4"
+      icon={<Globe2 className="size-4" />}
     >
       {total > 0 ? (
-        <div className="region-chart">
-          <div className="chart-body region-chart-canvas">
+        <div className="flex flex-col items-center gap-3 sm:flex-row">
+          <div className="relative h-[200px] w-full max-w-[220px]">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
@@ -469,20 +488,27 @@ export function RegionChart({ data }: { data: RegionTraffic[] }) {
                 <Tooltip content={<ChartTooltip />} />
               </PieChart>
             </ResponsiveContainer>
-            <div className="donut-center">
-              <strong>{formatCompact(total)}</strong>
-              <span>requests</span>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+              <strong className="text-lg font-semibold">{formatCompact(total)}</strong>
+              <span className="text-muted-foreground text-[10px] tracking-wide uppercase">
+                requests
+              </span>
             </div>
           </div>
-          <ul className="region-legend">
+          <ul className="w-full flex-1 space-y-1.5">
             {data.map((entry, index) => (
-              <li key={entry.region}>
+              <li
+                key={entry.region}
+                className="flex items-center gap-2 text-xs"
+              >
                 <span
-                  className="legend-dot"
+                  className="size-2 rounded-full"
                   style={{ backgroundColor: PALETTE[index % PALETTE.length] }}
                 />
-                <span>{entry.region}</span>
-                <strong>{formatPercent(entry.count / total)}</strong>
+                <span className="text-muted-foreground flex-1">{entry.region}</span>
+                <strong className="font-mono">
+                  {formatPercent(entry.count / total)}
+                </strong>
               </li>
             ))}
           </ul>
@@ -491,7 +517,7 @@ export function RegionChart({ data }: { data: RegionTraffic[] }) {
         <EmptyState
           title="No regional data"
           message="Regional distribution appears after live traffic."
-          icon={<PieChartIcon size={22} />}
+          icon={<PieChartIcon className="size-5" />}
         />
       )}
     </ChartShell>
@@ -500,39 +526,55 @@ export function RegionChart({ data }: { data: RegionTraffic[] }) {
 
 export function RecentErrorsPanel({ errors }: { errors: ErrorLog[] }) {
   return (
-    <section className="panel chart-panel span-8">
-      <header className="panel-header">
-        <div className="panel-title">
-          <span className="panel-icon" aria-hidden="true">
-            <AlertTriangle size={18} />
-          </span>
-          <div>
-            <h2>Error signals</h2>
-            <p>Most recent gateway and backend failures</p>
-          </div>
-        </div>
-      </header>
+    <ChartShell
+      title="Error signals"
+      subtitle="Most recent gateway and backend failures"
+      icon={<AlertTriangle className="size-4" />}
+      action={
+        <Badge variant={errors.length ? 'warning' : 'neutral'}>
+          {errors.length} recent
+        </Badge>
+      }
+      className="xl:col-span-2"
+    >
       {errors.length === 0 ? (
         <EmptyState
           title="All clear"
           message="No recent gateway, backend or health-check errors."
         />
       ) : (
-        <ul className="error-list">
+        <ul className="divide-y">
           {errors.slice(0, 6).map((error, index) => (
-            <li key={`${error.requestId}-${index}`}>
-              <span className={`error-dot ${error.phase}`} />
-              <div>
-                <strong>{error.code}</strong>
-                <span>{error.message}</span>
-                <small>
+            <li
+              key={`${error.requestId}-${index}`}
+              className="flex items-start gap-2.5 py-2 first:pt-0 last:pb-0"
+            >
+              <span
+                className={cn(
+                  'mt-1.5 size-1.5 shrink-0 rounded-full',
+                  error.phase === 'gateway'
+                    ? 'bg-red-500'
+                    : error.phase === 'health'
+                      ? 'bg-amber-500'
+                      : 'bg-sky-500'
+                )}
+              />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="font-mono text-xs">{error.code}</strong>
+                  <Badge variant="neutral">{error.phase}</Badge>
+                </div>
+                <p className="text-muted-foreground line-clamp-1 text-xs">
+                  {error.message}
+                </p>
+                <p className="text-muted-foreground/70 font-mono text-[10px]">
                   {error.backendId ?? 'gateway'} · {formatTime(error.timestamp)}
-                </small>
+                </p>
               </div>
             </li>
           ))}
         </ul>
       )}
-    </section>
+    </ChartShell>
   );
 }

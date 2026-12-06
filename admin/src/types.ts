@@ -9,7 +9,13 @@ export type Strategy =
 
 export interface User {
   username: string;
+  name?: string;
   role: AdminRole;
+  authSource?: 'backend' | 'emergency';
+  backendId?: string | null;
+  backendName?: string | null;
+  region?: string | null;
+  backendRole?: string | null;
   expiresAt: string;
 }
 
@@ -55,6 +61,15 @@ export interface LoginResponse {
   csrfToken: string;
   instanceId: string;
   accessToken?: string;
+}
+
+export interface AuthConfig {
+  backendLogin: boolean;
+  emergencyLoginEnabled: boolean;
+  totalBackends: number;
+  healthyBackends: number;
+  instanceId: string;
+  version: string;
 }
 
 export interface CircuitSnapshot {
@@ -243,10 +258,20 @@ export interface AdminConfig {
     statusTokenEnabled: boolean;
     backendSharedSecretEnabled: boolean;
     trustProxy: number;
+    backendAdminLogin: boolean;
+    emergencyAdminLoginEnabled: boolean;
   };
   persistence: {
     enabled: boolean;
     file: string | null;
+    mongo: {
+      configured: boolean;
+      connected: boolean;
+      database: string | null;
+      required: boolean;
+      error: string | null;
+    };
+    auditRetentionDays: number;
   };
   adminUiEnabled: boolean;
   maintenance: MaintenanceState;
@@ -262,4 +287,5 @@ export interface AdminConfig {
 export interface AuditResponse {
   items: AuditLog[];
   capacity: number;
+  durable?: boolean;
 }

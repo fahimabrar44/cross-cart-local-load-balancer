@@ -13,7 +13,7 @@ info:
   contact:
     name: Cross Cart Global Infrastructure
 servers:
-  - url: https://lccg-lb.onrender.com
+  - url: https://lccg-main.onrender.com
     description: Production
   - url: http://localhost:10000
     description: Local development
@@ -110,12 +110,18 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Backend role is not ADMIN or SUPER_ADMIN
+        "428":
+          description: Backend requires a TOTP or recovery code
         "429":
           $ref: "#/components/responses/RateLimited"
+        "502":
+          description: Backend authentication service unavailable
   /lb/admin/auth/token:
     post:
       tags: [Auth]
-      summary: Bearer token for automation
+      summary: Backend-authenticated bearer token for automation
       security: []
       requestBody:
         required: true
@@ -135,10 +141,63 @@ paths:
                     properties:
                       accessToken:
                         type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Backend role is not ADMIN or SUPER_ADMIN
+        "428":
+          description: Backend requires a TOTP or recovery code
         "429":
           $ref: "#/components/responses/RateLimited"
+  /lb/admin/auth/config:
+    get:
+      tags: [Auth]
+      summary: Public authentication availability
+      security: []
+      responses:
+        "200":
+          description: Backend-login and emergency-login availability
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  backendLogin:
+                    type: boolean
+                  emergencyLoginEnabled:
+                    type: boolean
+                  totalBackends:
+                    type: integer
+                  healthyBackends:
+                    type: integer
+                  instanceId:
+                    type: string
+                  version:
+                    type: string
+  /lb/admin/auth/emergency:
+    post:
+      tags: [Auth]
+      summary: Emergency env-account login (disabled by default)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmergencyLoginRequest"
+      responses:
+        "200":
+          description: Emergency session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Emergency login is disabled
   /lb/admin/auth/logout:
     post:
       tags: [Auth]
@@ -147,6 +206,22 @@ paths:
       responses:
         "204":
           description: Cookies cleared
+  /lb/admin/events:
+    get:
+      tags: [Auth]
+      summary: Authenticated admin change stream (SSE)
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      responses:
+        "200":
+          description: Server-Sent Events feed with snapshot, state, health, and audit events
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /lb/admin/auth/me:
     get:
       tags: [Auth]
@@ -552,6 +627,9 @@ paths:
                       $ref: "#/components/schemas/AuditEntry"
                   capacity:
                     type: integer
+                  durable:
+                    type: boolean
+                    description: True when the durable MongoDB audit trail is connected
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -737,6 +815,25 @@ components:
           format: date-time
     LoginRequest:
       type: object
+      required: [identifier, password]
+      properties:
+        identifier:
+          type: string
+          description: Backend phone number or email
+          minLength: 3
+          maxLength: 120
+        password:
+          type: string
+          maxLength: 128
+        totpCode:
+          type: string
+          pattern: "^\\d{6}$"
+        recoveryCode:
+          type: string
+          minLength: 6
+          maxLength: 32
+    EmergencyLoginRequest:
+      type: object
       required: [username, password]
       properties:
         username:
@@ -768,8 +865,25 @@ components:
       properties:
         username:
           type: string
+        name:
+          type: string
         role:
           $ref: "#/components/schemas/Role"
+        authSource:
+          type: string
+          enum: [backend, emergency]
+        backendId:
+          type: string
+          nullable: true
+        backendName:
+          type: string
+          nullable: true
+        region:
+          type: string
+          nullable: true
+        backendRole:
+          type: string
+          nullable: true
         expiresAt:
           type: string
           format: date-time

@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { ApiError, api } from '../lib/api';
+import { ApiError, api, type LoginCodes } from '../lib/api';
 import type { AuthMe, Capabilities, User } from '../types';
 
 interface AuthContextValue {
@@ -16,7 +16,8 @@ interface AuthContextValue {
   session: AuthMe | null;
   loading: boolean;
   bootError: string | null;
-  login: (username: string, password: string) => Promise<void>;
+  login: (identifier: string, password: string, codes?: LoginCodes) => Promise<void>;
+  emergencyLogin: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -68,8 +69,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [session]);
 
   const login = useCallback(
+    async (
+      identifier: string,
+      password: string,
+      codes?: LoginCodes
+    ): Promise<void> => {
+      await api.login(identifier, password, codes);
+      const me = await api.me();
+      setSession(me);
+      setBootError(null);
+    },
+    []
+  );
+
+  const emergencyLogin = useCallback(
     async (username: string, password: string): Promise<void> => {
-      await api.login(username, password);
+      await api.emergencyLogin(username, password);
       const me = await api.me();
       setSession(me);
       setBootError(null);
@@ -97,10 +112,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       bootError,
       login,
+      emergencyLogin,
       logout,
       refreshSession
     }),
-    [session, loading, bootError, login, logout, refreshSession]
+    [session, loading, bootError, login, emergencyLogin, logout, refreshSession]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

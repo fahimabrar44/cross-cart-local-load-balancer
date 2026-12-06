@@ -7,10 +7,14 @@ import { createSilentLogger } from '../../src/logger.js';
 import type { BackendConfig } from '../../src/types.js';
 import type { MockBackend } from './mock-backend.js';
 
-export const ADMIN_USERNAME = 'admin';
+export const ADMIN_USERNAME = 'admin@test.local';
 export const ADMIN_PASSWORD = 'Admin-Test-Password-123!';
-export const SUPER_ADMIN_USERNAME = 'superadmin';
+export const SUPER_ADMIN_USERNAME = 'superadmin@test.local';
 export const SUPER_ADMIN_PASSWORD = 'Super-Test-Password-123!';
+export const TWO_FACTOR_USERNAME = '2fa@test.local';
+export const TWO_FACTOR_PASSWORD = 'Two-Factor-Password-123!';
+export const MERCHANT_ROLE_USERNAME = 'merchant@test.local';
+export const MERCHANT_ROLE_PASSWORD = 'Merchant-Test-Password-123!';
 
 interface TestCredentials {
   adminHash: string;
@@ -45,7 +49,8 @@ export interface TestGatewayHarness {
   port: number;
   login: (
     username: string,
-    password: string
+    password: string,
+    codes?: { totpCode?: string; recoveryCode?: string }
   ) => Promise<LoginCapture>;
   close: () => Promise<void>;
 }
@@ -103,6 +108,7 @@ export async function startTestGateway(
     ADMIN_JWT_SECRET: 'test-jwt-secret-'.padEnd(64, 'x'),
     ADMIN_JWT_TTL_SECONDS: '3600',
     ADMIN_COOKIE_SECURE: 'false',
+    ADMIN_EMERGENCY_LOGIN: 'false',
     CORS_ORIGINS: 'http://allowed.example',
     CORS_STRICT: 'true',
     RATE_LIMIT_ENABLED: 'false',
@@ -133,6 +139,7 @@ export async function startTestGateway(
 
   const config = loadConfig(env);
   const gateway = createGateway(config, { logger: createSilentLogger() });
+  await gateway.initialize();
   const server = http.createServer(gateway.app);
   server.keepAliveTimeout = 1_000;
   server.headersTimeout = 2_000;
@@ -150,12 +157,13 @@ export async function startTestGateway(
 
   const login = async (
     username: string,
-    password: string
+    password: string,
+    codes?: { totpCode?: string; recoveryCode?: string }
   ): Promise<LoginCapture> => {
     const response = await fetch(`${baseUrl}/lb/admin/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username, password })
+      body: JSON.stringify({ identifier: username, password, ...codes })
     });
     const body = (await response.json()) as LoginCapture['body'];
     const typedHeaders = response.headers as Headers & {

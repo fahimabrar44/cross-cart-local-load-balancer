@@ -11,25 +11,42 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { usePolling } from '../lib/hooks';
-import type {
-  ErrorLog,
-  RequestLog,
-  RequestOutcome
-} from '../types';
-import {
-  formatDateTime,
-  formatMs,
-  formatRelative
-} from '../lib/format';
+import type { ErrorLog, RequestLog, RequestOutcome } from '../types';
+import { formatDateTime, formatMs, formatRelative } from '../lib/format';
 import { OutcomeBadge, StatusCode } from '../components/Badges';
 import { EmptyState, ErrorBanner, PageLoader } from '../components/Feedback';
 import { useToast } from '../contexts/ToastContext';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
+} from '@/components/ui/table';
+import {
+  Tabs,
+  TabsList,
+  TabsTrigger
+} from '@/components/ui/tabs';
+import { cn } from '@/lib/utils';
 
 type Tab = 'requests' | 'errors';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
-const OUTCOMES: Array<{ value: RequestOutcome | ''; label: string }> = [
-  { value: '', label: 'All outcomes' },
+const OUTCOMES: Array<{ value: string; label: string }> = [
+  { value: 'all', label: 'All outcomes' },
   { value: 'success', label: 'Success' },
   { value: 'client_error', label: 'Client error' },
   { value: 'server_error', label: 'Server error' },
@@ -54,13 +71,11 @@ async function copyText(text: string): Promise<void> {
 export function LogsPage() {
   const { push } = useToast();
   const [tab, setTab] = useState<Tab>('requests');
-  const [outcome, setOutcome] = useState<RequestOutcome | ''>('');
-  const [backendId, setBackendId] = useState('');
-  const [method, setMethod] = useState('');
-  const [statusClass, setStatusClass] = useState<
-    '2xx' | '3xx' | '4xx' | '5xx' | 'aborted' | ''
-  >('');
-  const [limit, setLimit] = useState(100);
+  const [outcome, setOutcome] = useState('all');
+  const [backendId, setBackendId] = useState('all');
+  const [method, setMethod] = useState('all');
+  const [statusClass, setStatusClass] = useState('all');
+  const [limit, setLimit] = useState('100');
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [requestRows, setRequestRows] = useState<RequestLog[]>([]);
   const [errorRows, setErrorRows] = useState<ErrorLog[]>([]);
@@ -73,6 +88,7 @@ export function LogsPage() {
 
   const backendsPoll = usePolling((signal) => api.backends(signal), 30_000);
   const backends = backendsPoll.data?.backends ?? [];
+  const rowLimit = Number(limit);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -85,11 +101,20 @@ export function LogsPage() {
         if (tab === 'requests') {
           const data = await api.logs(
             {
-              limit,
-              outcome: outcome || undefined,
-              backendId: backendId || undefined,
-              method: method || undefined,
-              statusClass: statusClass || undefined
+              limit: rowLimit,
+              outcome:
+                outcome === 'all' ? undefined : (outcome as RequestOutcome),
+              backendId: backendId === 'all' ? undefined : backendId,
+              method: method === 'all' ? undefined : method,
+              statusClass:
+                statusClass === 'all'
+                  ? undefined
+                  : (statusClass as
+                      | '2xx'
+                      | '3xx'
+                      | '4xx'
+                      | '5xx'
+                      | 'aborted')
             },
             controller.signal
           );
@@ -97,7 +122,7 @@ export function LogsPage() {
           setRequestRows(data.items);
           setCapacity(data.capacity);
         } else {
-          const data = await api.errors(limit, controller.signal);
+          const data = await api.errors(rowLimit, controller.signal);
           if (disposed) return;
           setErrorRows(data.items);
           setCapacity(data.capacity);
@@ -126,22 +151,33 @@ export function LogsPage() {
       controller.abort();
       if (timer) window.clearInterval(timer);
     };
-  }, [tab, outcome, backendId, method, statusClass, limit, autoRefresh, refreshToken]);
+  }, [
+    tab,
+    outcome,
+    backendId,
+    method,
+    statusClass,
+    rowLimit,
+    autoRefresh,
+    refreshToken
+  ]);
 
   const activeFilters = useMemo(
     () =>
-      Boolean(
-        outcome || backendId || method || statusClass || limit !== 100
-      ),
+      outcome !== 'all' ||
+      backendId !== 'all' ||
+      method !== 'all' ||
+      statusClass !== 'all' ||
+      limit !== '100',
     [outcome, backendId, method, statusClass, limit]
   );
 
   const clearFilters = (): void => {
-    setOutcome('');
-    setBackendId('');
-    setMethod('');
-    setStatusClass('');
-    setLimit(100);
+    setOutcome('all');
+    setBackendId('all');
+    setMethod('all');
+    setStatusClass('all');
+    setLimit('100');
   };
 
   const handleCopy = async (text: string, label: string): Promise<void> => {
@@ -154,360 +190,384 @@ export function LogsPage() {
   };
 
   return (
-    <div className="page-stack">
-      {error ? <ErrorBanner message={error} onRetry={() => setRefreshToken((v) => v + 1)} /> : null}
+    <div className="space-y-4">
+      {error ? (
+        <ErrorBanner
+          message={error}
+          onRetry={() => setRefreshToken((value) => value + 1)}
+        />
+      ) : null}
 
-      <div className="toolbar logs-toolbar">
-        <div className="tab-switcher" role="tablist" aria-label="Log type">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'requests'}
-            className={tab === 'requests' ? 'active' : ''}
-            onClick={() => {
-              setTab('requests');
-              setExpanded(null);
-            }}
-          >
-            <ScrollText size={15} />
-            Request log
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'errors'}
-            className={tab === 'errors' ? 'active' : ''}
-            onClick={() => {
-              setTab('errors');
-              setExpanded(null);
-            }}
-          >
-            <AlertTriangle size={15} />
-            Errors
-          </button>
-        </div>
-        <div className="toolbar-actions">
-          <span className="updated-text">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
+          <TabsList>
+            <TabsTrigger value="requests">
+              <ScrollText /> Request log
+            </TabsTrigger>
+            <TabsTrigger value="errors">
+              <AlertTriangle /> Errors
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-muted-foreground text-xs">
             Updated {lastUpdated ? formatRelative(lastUpdated) : '—'}
           </span>
-          <label className="auto-refresh">
-            <span className={`switch ${autoRefresh ? 'on' : ''}`}>
-              <input
-                type="checkbox"
-                checked={autoRefresh}
-                onChange={(event) => setAutoRefresh(event.target.checked)}
-                aria-label="Auto-refresh logs"
-              />
-              <span className="switch-thumb" />
-            </span>
+          <label className="flex items-center gap-2 text-xs">
+            <Switch
+              checked={autoRefresh}
+              onCheckedChange={setAutoRefresh}
+              aria-label="Auto-refresh logs"
+            />
             Auto-refresh
           </label>
-          <button
+          <Button
             type="button"
-            className="button ghost"
+            variant="outline"
+            size="sm"
             onClick={() => setRefreshToken((value) => value + 1)}
             disabled={loading}
           >
-            <RefreshCw size={15} className={loading ? 'spin' : ''} />
+            <RefreshCw className={loading ? 'animate-spin' : ''} />
             Refresh
-          </button>
+          </Button>
         </div>
       </div>
 
-      <section className="panel logs-panel">
-        <header className="panel-header filter-header">
-          <div className="panel-title">
-            <span className="panel-icon" aria-hidden="true">
-              <ListFilter size={18} />
-            </span>
-            <div>
-              <h2>{tab === 'requests' ? 'Request telemetry' : 'Error timeline'}</h2>
-              <p>
-                Bounded in-memory buffer · last {capacity} entries retained per
-                stream
-              </p>
+      <Card className="gap-0 py-0 shadow-none">
+        <CardHeader className="gap-3 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="bg-muted text-muted-foreground flex size-8 items-center justify-center rounded-lg">
+                <ListFilter className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold">
+                  {tab === 'requests' ? 'Request telemetry' : 'Error timeline'}
+                </h2>
+                <p className="text-muted-foreground text-xs">
+                  Bounded in-memory buffer · last {capacity} entries retained per
+                  stream
+                </p>
+              </div>
             </div>
+            {activeFilters ? (
+              <Button type="button" variant="ghost" size="xs" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            ) : null}
           </div>
-          {tab === 'requests' ? (
-            <div className="filter-row">
-              <label>
-                <span className="sr-only">Outcome</span>
-                <select
-                  value={outcome}
-                  onChange={(event) =>
-                    setOutcome(event.target.value as RequestOutcome | '')
-                  }
-                >
-                  {OUTCOMES.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span className="sr-only">Backend</span>
-                <select
-                  value={backendId}
-                  onChange={(event) => setBackendId(event.target.value)}
-                >
-                  <option value="">All backends</option>
-                  {backends.map((backend) => (
-                    <option key={backend.id} value={backend.id}>
-                      {backend.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span className="sr-only">HTTP method</span>
-                <select
-                  value={method}
-                  onChange={(event) => setMethod(event.target.value)}
-                >
-                  <option value="">All methods</option>
-                  {METHODS.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span className="sr-only">Status class</span>
-                <select
-                  value={statusClass}
-                  onChange={(event) =>
-                    setStatusClass(
-                      event.target.value as
-                        | '2xx'
-                        | '3xx'
-                        | '4xx'
-                        | '5xx'
-                        | 'aborted'
-                        | ''
-                    )
-                  }
-                >
-                  <option value="">All statuses</option>
-                  <option value="2xx">2xx</option>
-                  <option value="3xx">3xx</option>
-                  <option value="4xx">4xx</option>
-                  <option value="5xx">5xx</option>
-                  <option value="aborted">Aborted</option>
-                </select>
-              </label>
-              <label>
-                <span className="sr-only">Row limit</span>
-                <select
-                  value={limit}
-                  onChange={(event) => setLimit(Number(event.target.value))}
-                >
-                  <option value={50}>50 rows</option>
-                  <option value={100}>100 rows</option>
-                  <option value={250}>250 rows</option>
-                  <option value={500}>500 rows</option>
-                </select>
-              </label>
-              {activeFilters ? (
-                <button type="button" className="button tiny ghost" onClick={clearFilters}>
-                  Clear filters
-                </button>
-              ) : null}
-            </div>
-          ) : (
-            <div className="filter-row">
-              <label>
-                <span className="sr-only">Row limit</span>
-                <select
-                  value={limit}
-                  onChange={(event) => setLimit(Number(event.target.value))}
-                >
-                  <option value={50}>50 rows</option>
-                  <option value={100}>100 rows</option>
-                  <option value={250}>250 rows</option>
-                  <option value={500}>500 rows</option>
-                </select>
-              </label>
-            </div>
-          )}
-        </header>
 
-        {loading && !requestRows.length && !errorRows.length ? (
-          <PageLoader label="Reading gateway telemetry" />
-        ) : tab === 'requests' ? (
-          requestRows.length === 0 ? (
-            <EmptyState
-              title="No matching requests"
-              message="Requests appear after API traffic reaches the gateway. Adjust filters if you expect data."
-              icon={<SearchX size={22} />}
-            />
-          ) : (
-            <div className="table-scroll">
-              <table className="data-table logs-table">
-                <thead>
-                  <tr>
-                    <th aria-label="Expand" />
-                    <th>Time</th>
-                    <th>Method</th>
-                    <th>Route</th>
-                    <th>Status</th>
-                    <th>Latency</th>
-                    <th>Backend</th>
-                    <th>Region</th>
-                    <th>Outcome</th>
-                    <th>Error</th>
-                  </tr>
-                </thead>
-                <tbody>
+          <div className="flex flex-wrap gap-2">
+            {tab === 'requests' ? (
+              <>
+                <Select value={outcome} onValueChange={setOutcome}>
+                  <SelectTrigger size="sm" className="w-[150px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {OUTCOMES.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={backendId} onValueChange={setBackendId}>
+                  <SelectTrigger size="sm" className="w-[150px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All backends</SelectItem>
+                    {backends.map((backend) => (
+                      <SelectItem key={backend.id} value={backend.id}>
+                        {backend.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={method} onValueChange={setMethod}>
+                  <SelectTrigger size="sm" className="w-[140px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All methods</SelectItem>
+                    {METHODS.map((item) => (
+                      <SelectItem key={item} value={item}>
+                        {item}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={statusClass} onValueChange={setStatusClass}>
+                  <SelectTrigger size="sm" className="w-[140px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All statuses</SelectItem>
+                    <SelectItem value="2xx">2xx</SelectItem>
+                    <SelectItem value="3xx">3xx</SelectItem>
+                    <SelectItem value="4xx">4xx</SelectItem>
+                    <SelectItem value="5xx">5xx</SelectItem>
+                    <SelectItem value="aborted">Aborted</SelectItem>
+                  </SelectContent>
+                </Select>
+              </>
+            ) : null}
+            <Select value={limit} onValueChange={setLimit}>
+              <SelectTrigger size="sm" className="w-[130px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="50">50 rows</SelectItem>
+                <SelectItem value="100">100 rows</SelectItem>
+                <SelectItem value="250">250 rows</SelectItem>
+                <SelectItem value="500">500 rows</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardHeader>
+
+        <CardContent className="p-0">
+          {loading && !requestRows.length && !errorRows.length ? (
+            <PageLoader label="Reading gateway telemetry" />
+          ) : tab === 'requests' ? (
+            requestRows.length === 0 ? (
+              <EmptyState
+                title="No matching requests"
+                message="Requests appear after API traffic reaches the gateway. Adjust filters if you expect data."
+                icon={<SearchX className="size-5" />}
+              />
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead aria-label="Expand" />
+                    <TableHead>Time</TableHead>
+                    <TableHead>Method</TableHead>
+                    <TableHead>Route</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Latency</TableHead>
+                    <TableHead>Backend</TableHead>
+                    <TableHead>Region</TableHead>
+                    <TableHead>Outcome</TableHead>
+                    <TableHead>Error</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {requestRows.map((request) => {
                     const key = `${request.requestId}-${request.timestamp}`;
                     const open = expanded === key;
                     return (
                       <Fragment key={key}>
-                        <tr className={open ? 'row-open' : ''}>
-                          <td>
-                            <button
+                        <TableRow>
+                          <TableCell className="w-8">
+                            <Button
                               type="button"
-                              className="icon-button tiny"
+                              variant="ghost"
+                              size="icon-xs"
                               aria-expanded={open}
-                              aria-label={open ? 'Hide request details' : 'Show request details'}
+                              aria-label={
+                                open ? 'Hide request details' : 'Show request details'
+                              }
                               onClick={() => setExpanded(open ? null : key)}
                             >
-                              {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                            </button>
-                          </td>
-                          <td data-label="Time" className="mono nowrap" title={formatDateTime(request.timestamp)}>
+                              {open ? <ChevronDown /> : <ChevronRight />}
+                            </Button>
+                          </TableCell>
+                          <TableCell
+                            className="text-muted-foreground font-mono text-xs"
+                            title={formatDateTime(request.timestamp)}
+                          >
                             {new Date(request.timestamp).toLocaleTimeString()}
-                          </td>
-                          <td data-label="Method">
-                            <span className="method-tag">{request.method}</span>
-                          </td>
-                          <td data-label="Route" className="route-cell" title={request.path}>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="neutral" className="font-mono">
+                              {request.method}
+                            </Badge>
+                          </TableCell>
+                          <TableCell
+                            className="max-w-[300px] truncate font-mono text-xs"
+                            title={request.path}
+                          >
                             {request.path}
-                          </td>
-                          <td data-label="Status">
+                          </TableCell>
+                          <TableCell>
                             <StatusCode status={request.status} />
-                          </td>
-                          <td data-label="Latency" className="mono nowrap">
+                          </TableCell>
+                          <TableCell className="font-mono text-xs">
                             {formatMs(request.durationMs)}
-                          </td>
-                          <td data-label="Backend">{request.backendName ?? '—'}</td>
-                          <td data-label="Region">{request.region ?? '—'}</td>
-                          <td data-label="Outcome">
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            {request.backendName ?? '—'}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            {request.region ?? '—'}
+                          </TableCell>
+                          <TableCell>
                             <OutcomeBadge outcome={request.outcome} />
-                          </td>
-                          <td data-label="Error" className="mono error-code-cell">
+                          </TableCell>
+                          <TableCell className="text-muted-foreground font-mono text-xs">
                             {request.errorCode ?? '—'}
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                         {open ? (
-                          <tr className="detail-row">
-                            <td colSpan={10}>
-                              <div className="request-detail">
+                          <TableRow className="bg-muted/30 hover:bg-muted/30">
+                            <TableCell colSpan={10} className="py-3">
+                              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                                 <div>
-                                  <span>Request ID</span>
-                                  <strong className="mono">{request.requestId}</strong>
-                                  <button
-                                    type="button"
-                                    className="icon-button tiny"
-                                    onClick={() =>
-                                      void handleCopy(request.requestId, 'Request ID')
-                                    }
-                                    aria-label="Copy request ID"
-                                  >
-                                    <Copy size={13} />
-                                  </button>
+                                  <p className="text-muted-foreground text-[10px] tracking-wide uppercase">
+                                    Request ID
+                                  </p>
+                                  <div className="flex items-center gap-1">
+                                    <strong className="font-mono text-xs">
+                                      {request.requestId}
+                                    </strong>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon-xs"
+                                      onClick={() =>
+                                        void handleCopy(request.requestId, 'Request ID')
+                                      }
+                                      aria-label="Copy request ID"
+                                    >
+                                      <Copy />
+                                    </Button>
+                                  </div>
                                 </div>
                                 <div>
-                                  <span>Timestamp</span>
-                                  <strong>{formatDateTime(request.timestamp)}</strong>
-                                </div>
-                                <div>
-                                  <span>Backend</span>
-                                  <strong>
-                                    {request.backendName ?? 'Gateway'} ({request.backendId ?? 'none'})
+                                  <p className="text-muted-foreground text-[10px] tracking-wide uppercase">
+                                    Timestamp
+                                  </p>
+                                  <strong className="text-xs">
+                                    {formatDateTime(request.timestamp)}
                                   </strong>
                                 </div>
                                 <div>
-                                  <span>Route</span>
-                                  <strong className="mono">{request.path}</strong>
+                                  <p className="text-muted-foreground text-[10px] tracking-wide uppercase">
+                                    Backend
+                                  </p>
+                                  <strong className="text-xs">
+                                    {request.backendName ?? 'Gateway'} (
+                                    {request.backendId ?? 'none'})
+                                  </strong>
                                 </div>
                                 <div>
-                                  <span>Error code</span>
-                                  <strong className="mono">{request.errorCode ?? 'none'}</strong>
+                                  <p className="text-muted-foreground text-[10px] tracking-wide uppercase">
+                                    Route
+                                  </p>
+                                  <strong className="font-mono text-xs">
+                                    {request.path}
+                                  </strong>
                                 </div>
                                 <div>
-                                  <span>Duration</span>
-                                  <strong>{formatMs(request.durationMs)}</strong>
+                                  <p className="text-muted-foreground text-[10px] tracking-wide uppercase">
+                                    Error code
+                                  </p>
+                                  <strong className="font-mono text-xs">
+                                    {request.errorCode ?? 'none'}
+                                  </strong>
+                                </div>
+                                <div>
+                                  <p className="text-muted-foreground text-[10px] tracking-wide uppercase">
+                                    Duration
+                                  </p>
+                                  <strong className="text-xs">
+                                    {formatMs(request.durationMs)}
+                                  </strong>
                                 </div>
                               </div>
-                            </td>
-                          </tr>
+                            </TableCell>
+                          </TableRow>
                         ) : null}
                       </Fragment>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-          )
-        ) : errorRows.length === 0 ? (
-          <EmptyState
-            title="No errors recorded"
-            message="Gateway, backend and health-check errors will appear here."
-          />
-        ) : (
-          <div className="table-scroll">
-            <table className="data-table logs-table">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Phase</th>
-                  <th>Code</th>
-                  <th>Message</th>
-                  <th>Backend</th>
-                  <th>Route</th>
-                  <th>Request ID</th>
-                </tr>
-              </thead>
-              <tbody>
+                </TableBody>
+              </Table>
+            )
+          ) : errorRows.length === 0 ? (
+            <EmptyState
+              title="No errors recorded"
+              message="Gateway, backend and health-check errors will appear here."
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Time</TableHead>
+                  <TableHead>Phase</TableHead>
+                  <TableHead>Code</TableHead>
+                  <TableHead>Message</TableHead>
+                  <TableHead>Backend</TableHead>
+                  <TableHead>Route</TableHead>
+                  <TableHead>Request ID</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {errorRows.map((entry) => (
-                  <tr key={`${entry.requestId}-${entry.code}-${entry.timestamp}`}>
-                    <td data-label="Time" className="mono nowrap" title={formatDateTime(entry.timestamp)}>
+                  <TableRow key={`${entry.requestId}-${entry.code}-${entry.timestamp}`}>
+                    <TableCell
+                      className="text-muted-foreground font-mono text-xs"
+                      title={formatDateTime(entry.timestamp)}
+                    >
                       {new Date(entry.timestamp).toLocaleTimeString()}
-                    </td>
-                    <td data-label="Phase">
-                      <span className={`phase-chip ${entry.phase}`}>{entry.phase}</span>
-                    </td>
-                    <td data-label="Code" className="mono">
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={
+                          entry.phase === 'gateway'
+                            ? 'destructive'
+                            : entry.phase === 'health'
+                              ? 'warning'
+                              : 'info'
+                        }
+                      >
+                        {entry.phase}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
                       {entry.code}
-                    </td>
-                    <td data-label="Message" className="error-message-cell">
+                    </TableCell>
+                    <TableCell
+                      className={cn(
+                        'max-w-[380px] truncate text-xs',
+                        entry.phase === 'gateway'
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-muted-foreground'
+                      )}
+                      title={entry.message}
+                    >
                       {entry.message}
-                    </td>
-                    <td data-label="Backend">{entry.backendId ?? 'gateway'}</td>
-                    <td data-label="Route" className="route-cell">
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {entry.backendId ?? 'gateway'}
+                    </TableCell>
+                    <TableCell
+                      className="max-w-[240px] truncate font-mono text-xs"
+                      title={entry.path ?? undefined}
+                    >
                       {entry.path ?? '—'}
-                    </td>
-                    <td data-label="Request ID" className="mono nowrap">
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
                       <button
                         type="button"
-                        className="link-like"
+                        className="text-primary underline-offset-4 hover:underline"
                         onClick={() => void handleCopy(entry.requestId, 'Request ID')}
                         title={entry.requestId}
                       >
                         {entry.requestId.slice(0, 18)}
                         {entry.requestId.length > 18 ? '…' : ''}
                       </button>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

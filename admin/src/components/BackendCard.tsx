@@ -14,6 +14,11 @@ import {
   formatRelative
 } from '../lib/format';
 import { CircuitBadge, HealthBadge } from './Badges';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
 
 interface BackendCardProps {
   backend: Backend;
@@ -37,123 +42,136 @@ export function BackendCard({
   const showWeight = strategy === 'WEIGHTED_ROUND_ROBIN';
 
   return (
-    <article
-      className={`backend-card health-${backend.health} ${
-        backend.enabled ? '' : 'is-disabled'
-      }`}
+    <Card
+      className={cn(
+        'gap-0 py-0 shadow-none transition-colors',
+        backend.health === 'unhealthy' && 'border-red-500/35',
+        backend.health === 'unknown' && 'border-amber-500/30',
+        !backend.enabled && 'opacity-70'
+      )}
     >
-      <header className="backend-card-header">
-        <div className="backend-identity">
-          <div className="node-icon">
-            <Server size={19} strokeWidth={2} />
-          </div>
-          <div>
-            <div className="backend-title-row">
-              <h3>{backend.name}</h3>
-              {showWeight ? (
-                <span className="weight-chip" title="Routing weight">
-                  w{backend.weight}
-                </span>
-              ) : null}
+      <CardHeader className="gap-2 px-4 py-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-lg">
+              <Server className="size-[18px]" />
             </div>
-            <span className="backend-host" title={backend.host}>
-              {backend.host}
-            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h3 className="truncate text-sm font-semibold">{backend.name}</h3>
+                {showWeight ? (
+                  <Badge variant="info">w{backend.weight}</Badge>
+                ) : null}
+              </div>
+              <p
+                className="text-muted-foreground truncate font-mono text-[11px]"
+                title={backend.host}
+              >
+                {backend.host}
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <HealthBadge health={backend.health} enabled={backend.enabled} />
+            <CircuitBadge state={backend.circuit} />
           </div>
         </div>
-        <div className="backend-badges">
-          <HealthBadge health={backend.health} enabled={backend.enabled} />
-          <CircuitBadge state={backend.circuit} />
+        <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+          <span className="inline-flex items-center gap-1">
+            <MapPin className="size-3" />
+            {backend.region}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Activity className="size-3" />
+            {backend.activeConnections} active
+          </span>
+          <span title={backend.lastHealthCheckAt ?? undefined}>
+            Checked {formatRelative(backend.lastHealthCheckAt)}
+          </span>
         </div>
-      </header>
+      </CardHeader>
 
-      <div className="backend-location">
-        <span>
-          <MapPin size={13} aria-hidden="true" />
-          {backend.region}
-        </span>
-        <span>
-          <Activity size={13} aria-hidden="true" />
-          {backend.activeConnections} active
-        </span>
-        <span title={backend.lastHealthCheckAt ?? undefined}>
-          Checked {formatRelative(backend.lastHealthCheckAt)}
-        </span>
-      </div>
+      <CardContent className="grid grid-cols-4 gap-2 px-4 py-3">
+        {[
+          ['Latency', formatMs(backend.responseTimeMs)],
+          ['Requests', formatNumber(backend.requestCount)],
+          ['Success', formatPercent(backend.successRate, 1)],
+          ['Failures', formatNumber(backend.failureCount)]
+        ].map(([label, value]) => (
+          <div key={label} className="space-y-0.5">
+            <p className="text-muted-foreground text-[10px] tracking-wide uppercase">
+              {label}
+            </p>
+            <p
+              className={cn(
+                'font-mono text-sm font-medium',
+                label === 'Failures' &&
+                  backend.failureCount > 0 &&
+                  'text-red-600 dark:text-red-400'
+              )}
+            >
+              {value}
+            </p>
+          </div>
+        ))}
+        {backend.lastHealthCheckError ? (
+          <div
+            className="text-destructive col-span-4 flex items-start gap-1.5 rounded-md bg-red-500/5 px-2 py-1.5 text-[11px]"
+            title={backend.lastHealthCheckError}
+          >
+            <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+            <span className="line-clamp-2">{backend.lastHealthCheckError}</span>
+          </div>
+        ) : null}
+      </CardContent>
 
-      <div className="backend-metrics">
-        <div>
-          <span>Latency</span>
-          <strong>{formatMs(backend.responseTimeMs)}</strong>
-        </div>
-        <div>
-          <span>Requests</span>
-          <strong>{formatNumber(backend.requestCount)}</strong>
-        </div>
-        <div>
-          <span>Success</span>
-          <strong>{formatPercent(backend.successRate, 1)}</strong>
-        </div>
-        <div>
-          <span>Failures</span>
-          <strong className={backend.failureCount > 0 ? 'danger-text' : ''}>
-            {formatNumber(backend.failureCount)}
-          </strong>
-        </div>
-      </div>
-
-      {backend.lastHealthCheckError ? (
-        <div className="backend-health-error" title={backend.lastHealthCheckError}>
-          <CircleAlert size={14} aria-hidden="true" />
-          <span>{backend.lastHealthCheckError}</span>
-        </div>
-      ) : null}
-
-      <footer className="backend-card-footer">
-        <div className="backend-quick-actions">
-          <button
+      <CardFooter className="justify-between gap-2 px-4 py-2.5">
+        <div className="flex items-center gap-1">
+          <Button
             type="button"
-            className="button tiny ghost"
+            variant="ghost"
+            size="xs"
             onClick={() => onHealthCheck(backend)}
             disabled={isBusy}
             title="Run a health check now"
           >
-            {isBusy && action === 'check' ? (
-              <span className="spinner small" aria-hidden="true" />
-            ) : (
-              <RefreshCw size={14} />
-            )}
+            <RefreshCw
+              className={cn(
+                'size-3.5',
+                isBusy && action === 'check' && 'animate-spin'
+              )}
+            />
             Check
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="button tiny ghost"
+            variant="ghost"
+            size="xs"
             onClick={() => onResetCircuit(backend)}
             disabled={isBusy || backend.circuit === 'closed'}
             title="Reset the circuit breaker"
           >
-            {isBusy && action === 'reset' ? (
-              <span className="spinner small" aria-hidden="true" />
-            ) : (
-              <RotateCcw size={14} />
-            )}
+            <RotateCcw className="size-3.5" />
             Reset
-          </button>
+          </Button>
         </div>
-        <label className="switch-row" title={backend.enabled ? 'Remove from rotation' : 'Add to rotation'}>
-          <span>{backend.enabled ? 'Enabled' : 'Disabled'}</span>
-          <span className={`switch ${backend.enabled ? 'on' : ''}`}>
-            <input
-              type="checkbox"
-              checked={backend.enabled}
-              onChange={(event) => onToggle(backend, event.target.checked)}
-              disabled={isBusy}
-              aria-label={`${backend.enabled ? 'Disable' : 'Enable'} ${backend.name}`}
-            />
-            <span className="switch-thumb" />
+        <label
+          className="flex items-center gap-2 text-xs"
+          title={
+            backend.enabled ? 'Remove from rotation' : 'Add to rotation'
+          }
+        >
+          <span className="text-muted-foreground">
+            {backend.enabled ? 'Enabled' : 'Disabled'}
           </span>
+          <Switch
+            checked={backend.enabled}
+            onCheckedChange={(checked) => onToggle(backend, checked)}
+            disabled={isBusy}
+            aria-label={`${backend.enabled ? 'Disable' : 'Enable'} ${backend.name}`}
+          />
         </label>
-      </footer>
-    </article>
+      </CardFooter>
+    </Card>
   );
 }

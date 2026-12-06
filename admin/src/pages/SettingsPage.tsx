@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Database,
   GitBranch,
   KeyRound,
   RefreshCw,
@@ -14,16 +15,19 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { usePolling } from '../lib/hooks';
+import { useLive } from '../contexts/LiveContext';
 import type { Strategy } from '../types';
-import {
-  formatBytes,
-  formatDateTime,
-  strategyLabel
-} from '../lib/format';
+import { formatBytes, formatDateTime, strategyLabel } from '../lib/format';
 import { ErrorBanner, PageLoader } from '../components/Feedback';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Textarea } from '@/components/ui/textarea';
+import { Separator } from '@/components/ui/separator';
+import { cn } from '@/lib/utils';
 
 const STRATEGY_OPTIONS: Array<{
   value: Strategy;
@@ -58,11 +62,29 @@ const STRATEGY_OPTIONS: Array<{
   }
 ];
 
+function ConfigRow({
+  label,
+  value
+}: {
+  label: string;
+  value: React.ReactNode;
+}) {
+  return (
+    <div className="grid grid-cols-[minmax(0,150px)_1fr] gap-3 border-b py-2 last:border-0">
+      <dt className="text-muted-foreground text-xs">{label}</dt>
+      <dd className="text-xs">{value}</dd>
+    </div>
+  );
+}
+
 export function SettingsPage() {
   const { user, capabilities, session, logout } = useAuth();
   const { push } = useToast();
+  const live = useLive();
   const navigate = useNavigate();
-  const config = usePolling((signal) => api.config(signal), 10_000);
+  const config = usePolling((signal) => api.config(signal), 20_000, [
+    live.stateRevision
+  ]);
   const [selectedStrategy, setSelectedStrategy] = useState<Strategy | null>(null);
   const [savingStrategy, setSavingStrategy] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
@@ -85,7 +107,10 @@ export function SettingsPage() {
   const activeStrategy = config.data?.routingStrategy;
   const dirty = selectedStrategy !== null && selectedStrategy !== activeStrategy;
   const currentOption = useMemo(
-    () => STRATEGY_OPTIONS.find((option) => option.value === (selectedStrategy ?? activeStrategy)),
+    () =>
+      STRATEGY_OPTIONS.find(
+        (option) => option.value === (selectedStrategy ?? activeStrategy)
+      ),
     [selectedStrategy, activeStrategy]
   );
 
@@ -144,321 +169,465 @@ export function SettingsPage() {
 
   const data = config.data;
   if (!data) {
-    return <ErrorBanner message={config.error ?? 'Configuration is unavailable.'} onRetry={config.refresh} />;
+    return (
+      <ErrorBanner
+        message={config.error ?? 'Configuration is unavailable.'}
+        onRetry={config.refresh}
+      />
+    );
   }
 
   return (
-    <div className="page-stack">
-      {config.error ? <ErrorBanner message={config.error} onRetry={config.refresh} /> : null}
+    <div className="space-y-4">
+      {config.error ? (
+        <ErrorBanner message={config.error} onRetry={config.refresh} />
+      ) : null}
 
-      <div className="toolbar">
-        <div className="toolbar-copy">
-          <div className="strategy-chip">
-            <ShieldCheck size={14} />
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="success" className="gap-1.5">
+            <ShieldCheck className="size-3" />
             Changes apply immediately
-          </div>
-          <span className="updated-text">
+          </Badge>
+          <span className="text-muted-foreground text-xs">
             Instance {data.instance.id} · v{data.instance.version}
           </span>
         </div>
-        <div className="toolbar-actions">
-          <button type="button" className="button ghost" onClick={config.refresh}>
-            <RefreshCw size={15} className={config.loading ? 'spin' : ''} />
-            Refresh
-          </button>
-        </div>
+        <Button type="button" variant="outline" size="sm" onClick={config.refresh}>
+          <RefreshCw className={config.loading ? 'animate-spin' : ''} />
+          Refresh
+        </Button>
       </div>
 
-      <section className="panel">
-        <header className="panel-header">
-          <div className="panel-title">
-            <span className="panel-icon" aria-hidden="true">
-              <GitBranch size={18} />
+      <Card className="gap-0 py-0 shadow-none">
+        <CardHeader className="flex-row items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <span className="bg-primary/10 text-primary flex size-8 items-center justify-center rounded-lg">
+              <GitBranch className="size-4" />
             </span>
             <div>
-              <h2>Routing strategy</h2>
-              <p>Choose how the gateway selects healthy backends for new requests</p>
+              <h2 className="text-sm font-semibold">Routing strategy</h2>
+              <p className="text-muted-foreground text-xs">
+                Choose how the gateway selects healthy backends for new requests
+              </p>
             </div>
           </div>
-          <button
+          <Button
             type="button"
-            className="button primary"
+            size="sm"
             onClick={() => void saveRouting()}
             disabled={!dirty || savingStrategy}
           >
-            <Save size={15} />
+            <Save />
             {savingStrategy ? 'Saving…' : 'Save strategy'}
-          </button>
-        </header>
-
-        <div className="strategy-grid">
-          {STRATEGY_OPTIONS.map((option) => {
-            const Icon = option.icon;
-            const isSelected = selectedStrategy === option.value;
-            const isActive = activeStrategy === option.value;
-            return (
-              <button
-                type="button"
-                key={option.value}
-                className={`strategy-card ${isSelected ? 'selected' : ''}`}
-                onClick={() => setSelectedStrategy(option.value)}
-                aria-pressed={isSelected}
-              >
-                <div className="strategy-card-top">
-                  <span className="strategy-icon">
-                    <Icon size={19} />
-                  </span>
-                  {isActive ? <span className="badge success subtle">Active</span> : null}
-                </div>
-                <strong>{option.title}</strong>
-                <p>{option.description}</p>
-                <span className="strategy-note">{option.note}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="routing-note">
-          <AlertTriangle size={16} />
-          <span>
-            Round Robin distributes equally across all healthy nodes; it is not
-            latency- or geography-aware. With three Oregon nodes and one each in
-            Ohio, Singapore, and Frankfurt, Oregon receives one-half of equal
-            traffic. {currentOption ? `Current selection: ${currentOption.title}.` : ''}
-          </span>
-        </div>
-      </section>
-
-      <div className="settings-grid">
-        <section className="panel">
-          <header className="panel-header">
-            <div className="panel-title">
-              <span className="panel-icon"><ShieldCheck size={18} /></span>
-              <div>
-                <h2>Safety policies</h2>
-                <p>Effective configuration loaded from the environment</p>
-              </div>
-            </div>
-          </header>
-          <dl className="config-list">
-            <div>
-              <dt>Health checks</dt>
-              <dd>
-                Every {Math.round(data.health.intervalMs / 1000)}s · timeout{' '}
-                {Math.round(data.health.timeoutMs / 1000)}s
-              </dd>
-            </div>
-            <div>
-              <dt>Health thresholds</dt>
-              <dd>
-                {data.health.failureThreshold} failures → unhealthy ·{' '}
-                {data.health.recoveryThreshold} successes → recover
-              </dd>
-            </div>
-            <div>
-              <dt>Accepted health states</dt>
-              <dd>{data.health.acceptedStatuses.join(', ')}</dd>
-            </div>
-            <div>
-              <dt>Automatic retries</dt>
-              <dd>
-                {data.retry.maxAttempts} retries · {data.retry.methods.join(', ')} only
-              </dd>
-            </div>
-            <div>
-              <dt>Retry statuses</dt>
-              <dd>{data.retry.onStatuses.join(', ')}</dd>
-            </div>
-            <div>
-              <dt>Request body ceiling</dt>
-              <dd>{formatBytes(data.limits.maxRequestBodyBytes)}</dd>
-            </div>
-            <div>
-              <dt>Proxy timeouts</dt>
-              <dd>
-                {Math.round(data.limits.proxyHeaderTimeoutMs / 1000)}s to headers ·{' '}
-                {Math.round(data.limits.proxyIdleTimeoutMs / 1000)}s idle
-              </dd>
-            </div>
-            <div>
-              <dt>Gateway rate limit</dt>
-              <dd>
-                {data.limits.rateLimitMax} requests /{' '}
-                {Math.round(data.limits.rateLimitWindowMs / 1000)}s per client IP
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        <section className="panel">
-          <header className="panel-header">
-            <div className="panel-title">
-              <span className="panel-icon"><KeyRound size={18} /></span>
-              <div>
-                <h2>Security posture</h2>
-                <p>Browser and control-plane protections</p>
-              </div>
-            </div>
-          </header>
-          <dl className="config-list">
-            <div>
-              <dt>CORS allowlist</dt>
-              <dd>
-                {data.security.corsOriginCount} origin
-                {data.security.corsOriginCount === 1 ? '' : 's'}
-                {data.security.corsStrict ? ' · strict enforcement' : ' · compatibility mode'}
-              </dd>
-            </div>
-            <div>
-              <dt>Admin cookies</dt>
-              <dd>{data.security.cookieSecure ? 'Secure · HTTP-only' : 'HTTP-only · Secure disabled'}</dd>
-            </div>
-            <div>
-              <dt>Session lifetime</dt>
-              <dd>{Math.round(data.security.authTtlSeconds / 3600)} hours</dd>
-            </div>
-            <div>
-              <dt>Status token</dt>
-              <dd>{data.security.statusTokenEnabled ? 'Enabled' : 'Not configured'}</dd>
-            </div>
-            <div>
-              <dt>Backend shared secret</dt>
-              <dd>{data.security.backendSharedSecretEnabled ? 'Attached to upstream requests' : 'Not configured'}</dd>
-            </div>
-            <div>
-              <dt>Trusted proxy hops</dt>
-              <dd>{data.security.trustProxy}</dd>
-            </div>
-            <div>
-              <dt>State persistence</dt>
-              <dd>
-                {data.persistence.enabled
-                  ? data.persistence.file ?? 'Enabled'
-                  : 'In-memory only'}
-              </dd>
-            </div>
-            <div>
-              <dt>Runtime</dt>
-              <dd>Node {data.instance.nodeVersion.replace(/^v/, '')}</dd>
-            </div>
-          </dl>
-        </section>
-      </div>
-
-      <div className="settings-grid">
-        <section className="panel">
-          <header className="panel-header">
-            <div className="panel-title">
-              <span className="panel-icon"><Wrench size={18} /></span>
-              <div>
-                <h2>Maintenance mode</h2>
-                <p>Reject API traffic while keeping the control plane available</p>
-              </div>
-            </div>
-            <span className={`badge ${data.maintenance.enabled ? 'danger' : 'neutral'} subtle`}>
-              {data.maintenance.enabled ? 'Active' : 'Off'}
-            </span>
-          </header>
-          {capabilities?.canManageMaintenance ? (
-            <div className="maintenance-form">
-              <label htmlFor="maintenance-message">
-                Client-facing message
-                <textarea
-                  id="maintenance-message"
-                  value={maintenanceMessage}
-                  maxLength={300}
-                  rows={3}
-                  onChange={(event) => setMaintenanceMessage(event.target.value)}
-                  placeholder="The API is temporarily unavailable for maintenance."
-                />
-              </label>
-              <div className="maintenance-actions">
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-3 px-4 py-4">
+          <div className="grid gap-3 md:grid-cols-3">
+            {STRATEGY_OPTIONS.map((option) => {
+              const Icon = option.icon;
+              const isSelected = selectedStrategy === option.value;
+              const isActive = activeStrategy === option.value;
+              return (
                 <button
                   type="button"
-                  className={`button ${data.maintenance.enabled ? 'primary' : 'danger'}`}
-                  onClick={() => void toggleMaintenance()}
-                  disabled={savingMaintenance}
+                  key={option.value}
+                  className={cn(
+                    'rounded-xl border p-4 text-left transition-all',
+                    isSelected
+                      ? 'border-primary bg-primary/8 ring-primary/20 ring-2'
+                      : 'hover:border-ring/60 hover:bg-muted/40'
+                  )}
+                  onClick={() => setSelectedStrategy(option.value)}
+                  aria-pressed={isSelected}
                 >
-                  {savingMaintenance ? <span className="spinner" /> : <Wrench size={15} />}
-                  {data.maintenance.enabled ? 'Disable maintenance' : 'Enable maintenance'}
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="bg-muted text-muted-foreground flex size-8 items-center justify-center rounded-lg">
+                      <Icon className="size-4" />
+                    </span>
+                    {isActive ? <Badge variant="success">Active</Badge> : null}
+                  </div>
+                  <p className="text-sm font-medium">{option.title}</p>
+                  <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+                    {option.description}
+                  </p>
+                  <p className="text-muted-foreground/80 mt-2 text-[10px] tracking-wide uppercase">
+                    {option.note}
+                  </p>
                 </button>
-                <span className="muted-text">
-                  Super Admin action · recorded in the audit trail
-                </span>
-              </div>
-            </div>
-          ) : (
-            <div className="superadmin-lock">
-              <ShieldCheck size={18} />
-              <div>
-                <strong>Super Admin required</strong>
-                <span>Only a Super Admin can enable or disable maintenance mode.</span>
-              </div>
-            </div>
-          )}
-        </section>
-
-        <section className="panel">
-          <header className="panel-header">
-            <div className="panel-title">
-              <span className="panel-icon"><KeyRound size={18} /></span>
-              <div>
-                <h2>Administrator session</h2>
-                <p>Stateless signed session, revoked through a global token version</p>
-              </div>
-            </div>
-          </header>
-          <div className="account-detail">
-            <div className="account-avatar-row">
-              <div className="avatar large">{user?.username.slice(0, 2).toUpperCase()}</div>
-              <div>
-                <strong>{user?.username}</strong>
-                <span>{user?.role === 'superadmin' ? 'Super Admin' : 'Administrator'}</span>
-              </div>
-            </div>
-            <dl className="config-list compact-list">
-              <div>
-                <dt>Session expiry</dt>
-                <dd>{formatDateTime(user?.expiresAt ?? null)}</dd>
-              </div>
-              <div>
-                <dt>Authentication</dt>
-                <dd>{session?.authMode === 'cookie' ? 'HTTP-only cookie + CSRF' : 'Bearer token'}</dd>
-              </div>
-              <div>
-                <dt>Participants</dt>
-                <dd>Admin and Super Admin only</dd>
-              </div>
-            </dl>
-            {capabilities?.canRevokeSessions ? (
-              <button
-                type="button"
-                className="button danger outline-button"
-                onClick={() => setRevokeOpen(true)}
-              >
-                <KeyRound size={15} />
-                Revoke all admin sessions
-              </button>
-            ) : (
-              <span className="muted-text">
-                Session revocation is reserved for Super Admin accounts.
-              </span>
-            )}
+              );
+            })}
           </div>
-        </section>
+          <div className="text-muted-foreground flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" />
+            <span>
+              Round Robin distributes equally across all healthy nodes; it is not
+              latency- or geography-aware. With three Oregon nodes and one each in
+              Ohio, Singapore, and Frankfurt, Oregon receives one-half of equal
+              traffic.{' '}
+              {currentOption ? `Current selection: ${currentOption.title}.` : ''}
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Card className="gap-0 py-0 shadow-none">
+          <CardHeader className="px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <span className="bg-muted text-muted-foreground flex size-8 items-center justify-center rounded-lg">
+                <ShieldCheck className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold">Safety policies</h2>
+                <p className="text-muted-foreground text-xs">
+                  Effective configuration loaded from the environment
+                </p>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="px-4 pb-4">
+            <dl>
+              <ConfigRow
+                label="Health checks"
+                value={`Every ${Math.round(data.health.intervalMs / 1000)}s · timeout ${Math.round(
+                  data.health.timeoutMs / 1000
+                )}s`}
+              />
+              <ConfigRow
+                label="Health thresholds"
+                value={`${data.health.failureThreshold} failures → unhealthy · ${data.health.recoveryThreshold} successes → recover`}
+              />
+              <ConfigRow
+                label="Accepted health states"
+                value={data.health.acceptedStatuses.join(', ')}
+              />
+              <ConfigRow
+                label="Automatic retries"
+                value={`${data.retry.maxAttempts} retries · ${data.retry.methods.join(', ')} only`}
+              />
+              <ConfigRow label="Retry statuses" value={data.retry.onStatuses.join(', ')} />
+              <ConfigRow
+                label="Request body ceiling"
+                value={formatBytes(data.limits.maxRequestBodyBytes)}
+              />
+              <ConfigRow
+                label="Proxy timeouts"
+                value={`${Math.round(
+                  data.limits.proxyHeaderTimeoutMs / 1000
+                )}s to headers · ${Math.round(
+                  data.limits.proxyIdleTimeoutMs / 1000
+                )}s idle`}
+              />
+              <ConfigRow
+                label="Gateway rate limit"
+                value={`${data.limits.rateLimitMax} requests / ${Math.round(
+                  data.limits.rateLimitWindowMs / 1000
+                )}s per client IP`}
+              />
+            </dl>
+          </CardContent>
+        </Card>
+
+        <Card className="gap-0 py-0 shadow-none">
+          <CardHeader className="px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <span className="bg-muted text-muted-foreground flex size-8 items-center justify-center rounded-lg">
+                <KeyRound className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold">Security posture</h2>
+                <p className="text-muted-foreground text-xs">
+                  Browser and control-plane protections
+                </p>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="px-4 pb-4">
+            <dl>
+              <ConfigRow
+                label="Admin authentication"
+                value={
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="success">Backend fleet</Badge>
+                    {data.security.emergencyAdminLoginEnabled ? (
+                      <Badge variant="warning">Emergency enabled</Badge>
+                    ) : null}
+                  </span>
+                }
+              />
+              <ConfigRow
+                label="CORS allowlist"
+                value={`${data.security.corsOriginCount} origin${
+                  data.security.corsOriginCount === 1 ? '' : 's'
+                }${data.security.corsStrict ? ' · strict enforcement' : ' · compatibility mode'}`}
+              />
+              <ConfigRow
+                label="Admin cookies"
+                value={
+                  data.security.cookieSecure
+                    ? 'Secure · HTTP-only'
+                    : 'HTTP-only · Secure disabled'
+                }
+              />
+              <ConfigRow
+                label="Session lifetime"
+                value={`${Math.round(data.security.authTtlSeconds / 3600)} hours`}
+              />
+              <ConfigRow
+                label="Status token"
+                value={data.security.statusTokenEnabled ? 'Enabled' : 'Not configured'}
+              />
+              <ConfigRow
+                label="Backend shared secret"
+                value={
+                  data.security.backendSharedSecretEnabled
+                    ? 'Attached to upstream requests'
+                    : 'Not configured'
+                }
+              />
+              <ConfigRow
+                label="Trusted proxy hops"
+                value={String(data.security.trustProxy)}
+              />
+              <ConfigRow
+                label="Runtime"
+                value={`Node ${data.instance.nodeVersion.replace(/^v/, '')}`}
+              />
+            </dl>
+          </CardContent>
+        </Card>
       </div>
 
-      <div className="info-strip subtle">
-        <AlertTriangle size={18} />
-        <div>
-          <strong>Single-instance control plane</strong>
-          <span>
-            Routing changes and device state are scoped to this gateway
-            instance. If you deploy multiple LCCG-LB instances, use a shared
-            configuration source or make admin changes on each instance. Metrics
-            and logs are process-local by design.
-          </span>
-        </div>
+      <Card className="gap-0 py-0 shadow-none">
+        <CardHeader className="px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <span className="bg-muted text-muted-foreground flex size-8 items-center justify-center rounded-lg">
+              <Database className="size-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-semibold">Persistence & audit retention</h2>
+              <p className="text-muted-foreground text-xs">
+                Gateway state, administrative audit events and realtime change feed
+              </p>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3 px-4 pb-4">
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="rounded-lg border p-3">
+              <p className="text-muted-foreground text-[10px] tracking-wide uppercase">
+                MongoDB
+              </p>
+              <div className="mt-1 flex items-center gap-2">
+                <Badge
+                  variant={
+                    data.persistence.mongo.connected
+                      ? 'success'
+                      : data.persistence.mongo.configured
+                        ? 'warning'
+                        : 'neutral'
+                  }
+                >
+                  {data.persistence.mongo.connected
+                    ? 'Connected'
+                    : data.persistence.mongo.configured
+                      ? 'Configured · offline'
+                      : 'Not configured'}
+                </Badge>
+              </div>
+              <p className="text-muted-foreground mt-1.5 text-xs">
+                {data.persistence.mongo.database ?? 'File / memory fallback'}
+              </p>
+            </div>
+            <div className="rounded-lg border p-3">
+              <p className="text-muted-foreground text-[10px] tracking-wide uppercase">
+                Audit retention
+              </p>
+              <p className="mt-1 text-sm font-medium">
+                {data.persistence.auditRetentionDays} days
+              </p>
+              <p className="text-muted-foreground mt-1.5 text-xs">
+                TTL enforced by MongoDB when connected
+              </p>
+            </div>
+            <div className="rounded-lg border p-3">
+              <p className="text-muted-foreground text-[10px] tracking-wide uppercase">
+                Local state file
+              </p>
+              <p className="mt-1 truncate font-mono text-xs" title={data.persistence.file ?? undefined}>
+                {data.persistence.file ?? 'In-memory only'}
+              </p>
+              <p className="text-muted-foreground mt-1.5 text-xs">
+                {data.persistence.enabled ? 'Persistence active' : 'Not persisted'}
+              </p>
+            </div>
+          </div>
+          {data.persistence.mongo.configured && !data.persistence.mongo.connected ? (
+            <div className="text-destructive flex items-start gap-2 rounded-lg border border-red-500/25 bg-red-500/5 px-3 py-2 text-xs">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <span>
+                MongoDB is configured but unreachable. Control state is using the
+                file/in-memory fallback and audit history beyond the ring buffer is
+                unavailable.
+                {data.persistence.mongo.error
+                  ? ` ${data.persistence.mongo.error}`
+                  : ''}
+              </span>
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Card className="gap-0 py-0 shadow-none">
+          <CardHeader className="flex-row items-center justify-between gap-3 px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <span className="bg-muted text-muted-foreground flex size-8 items-center justify-center rounded-lg">
+                <Wrench className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold">Maintenance mode</h2>
+                <p className="text-muted-foreground text-xs">
+                  Reject API traffic while keeping the control plane available
+                </p>
+              </div>
+            </div>
+            <Badge variant={data.maintenance.enabled ? 'destructive' : 'neutral'}>
+              {data.maintenance.enabled ? 'Active' : 'Off'}
+            </Badge>
+          </CardHeader>
+          <CardContent className="space-y-3 px-4 pb-4">
+            {capabilities?.canManageMaintenance ? (
+              <>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="maintenance-message"
+                    className="text-xs font-medium"
+                  >
+                    Client-facing message
+                  </label>
+                  <Textarea
+                    id="maintenance-message"
+                    value={maintenanceMessage}
+                    maxLength={300}
+                    rows={3}
+                    onChange={(event) => setMaintenanceMessage(event.target.value)}
+                    placeholder="The API is temporarily unavailable for maintenance."
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    type="button"
+                    variant={data.maintenance.enabled ? 'default' : 'destructive'}
+                    onClick={() => void toggleMaintenance()}
+                    disabled={savingMaintenance}
+                  >
+                    {savingMaintenance ? (
+                      <RefreshCw className="animate-spin" />
+                    ) : (
+                      <Wrench />
+                    )}
+                    {data.maintenance.enabled
+                      ? 'Disable maintenance'
+                      : 'Enable maintenance'}
+                  </Button>
+                  <span className="text-muted-foreground text-xs">
+                    Super Admin action · recorded in the audit trail
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="text-muted-foreground flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-3 text-xs">
+                <ShieldCheck className="mt-0.5 size-4 shrink-0" />
+                <div>
+                  <p className="text-foreground font-medium">Super Admin required</p>
+                  <p>Only a Super Admin can enable or disable maintenance mode.</p>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="gap-0 py-0 shadow-none">
+          <CardHeader className="px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <span className="bg-muted text-muted-foreground flex size-8 items-center justify-center rounded-lg">
+                <KeyRound className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold">Administrator session</h2>
+                <p className="text-muted-foreground text-xs">
+                  Stateless signed session, revoked through a global token version
+                </p>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 px-4 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="bg-primary/10 text-primary flex size-10 items-center justify-center rounded-full text-xs font-semibold">
+                {user?.username.slice(0, 2).toUpperCase()}
+              </div>
+              <div>
+                <p className="text-sm font-medium">{user?.name || user?.username}</p>
+                <p className="text-muted-foreground text-xs">
+                  {user?.role === 'superadmin' ? 'Super Admin' : 'Administrator'}
+                </p>
+              </div>
+            </div>
+            <Separator />
+            <dl>
+              <ConfigRow
+                label="Session expiry"
+                value={formatDateTime(user?.expiresAt ?? null)}
+              />
+              <ConfigRow
+                label="Authentication"
+                value={
+                  session?.authMode === 'cookie'
+                    ? 'HTTP-only cookie + CSRF'
+                    : 'Bearer token'
+                }
+              />
+              <ConfigRow
+                label="Verified backend"
+                value={
+                  user?.backendName
+                    ? `${user.backendName} · ${user.region ?? 'backend'}`
+                    : 'Emergency gateway account'
+                }
+              />
+              <ConfigRow
+                label="Backend role"
+                value={user?.backendRole ?? 'Gateway role'}
+              />
+            </dl>
+            {capabilities?.canRevokeSessions ? (
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => setRevokeOpen(true)}
+              >
+                <KeyRound />
+                Revoke all admin sessions
+              </Button>
+            ) : (
+              <p className="text-muted-foreground text-xs">
+                Session revocation is reserved for Super Admin accounts.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="text-muted-foreground flex items-start gap-2 rounded-xl border bg-muted/30 px-4 py-3 text-xs">
+        <ArrowRight className="mt-0.5 size-4 shrink-0" />
+        <span>
+          Values marked read-only are set through Render environment variables and
+          require a service restart to change. MongoDB state is shared when multiple
+          gateway instances point at the same database; metrics and request logs
+          remain process-local by design.
+        </span>
       </div>
 
       <ConfirmDialog
@@ -466,9 +635,9 @@ export function SettingsPage() {
         title="Revoke every administrator session?"
         description={
           <>
-            This increments the gateway token version and invalidates all Admin
-            and Super Admin sessions immediately, including yours. Everyone must
-            sign in again. API traffic and backend health checks are unaffected.
+            This increments the gateway token version and invalidates all Admin and
+            Super Admin sessions immediately, including yours. Everyone must sign in
+            again. API traffic and backend health checks are unaffected.
           </>
         }
         tone="danger"
@@ -477,12 +646,6 @@ export function SettingsPage() {
         onCancel={() => setRevokeOpen(false)}
         onConfirm={() => void revokeSessions()}
       />
-
-      <div className="settings-footnote">
-        <ArrowRight size={14} />
-        Values marked read-only are set through Render environment variables and
-        require a service restart to change.
-      </div>
     </div>
   );
 }

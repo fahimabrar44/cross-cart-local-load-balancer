@@ -3,8 +3,12 @@ import type { Response } from 'express';
 import { SignJWT, jwtVerify } from 'jose';
 import type { Config } from '../config.js';
 import type { StateStore } from '../core/state-store.js';
-import type { AdminRole } from '../types.js';
+import type { AdminAuthSource, AdminRole } from '../types.js';
 import { hashPassword, verifyPassword } from './password.js';
+import type {
+  BackendAdminSession,
+  BackendAuthService
+} from './backend-auth.js';
 
 export const ADMIN_COOKIE = 'lccg_admin';
 export const CSRF_COOKIE = 'lccg_csrf';
@@ -13,6 +17,7 @@ const JWT_AUDIENCE = 'lccg-lb-admin';
 
 interface Account {
   username: string;
+  name: string;
   role: AdminRole;
   passwordHash: string;
 }
@@ -25,7 +30,13 @@ export interface IssuedToken {
 
 export interface AuthenticatedAdmin {
   username: string;
+  name: string;
   role: AdminRole;
+  authSource: AdminAuthSource;
+  backendId: string | null;
+  backendName: string | null;
+  region: string | null;
+  backendRole: string | null;
   expiresAt: string;
   tokenVersion: number;
   csrfToken: string;
@@ -40,6 +51,17 @@ export interface AdminCapabilities {
   canRevokeSessions: boolean;
 }
 
+export interface AdminTokenAccount {
+  username: string;
+  name: string;
+  role: AdminRole;
+  authSource: AdminAuthSource;
+  backendId?: string | null;
+  backendName?: string | null;
+  region?: string | null;
+  backendRole?: string | null;
+}
+
 export class AdminAuth {
   private readonly secret: Uint8Array;
   private readonly accounts: Account[];
@@ -47,17 +69,20 @@ export class AdminAuth {
 
   constructor(
     private readonly config: Config,
-    private readonly stateStore: StateStore
+    private readonly stateStore: StateStore,
+    private readonly backendAuth: BackendAuthService
   ) {
     this.secret = new TextEncoder().encode(config.jwtSecret);
     this.accounts = [
       {
         username: config.adminUsername,
+        name: config.adminUsername,
         role: 'admin',
         passwordHash: config.adminPasswordHash
       },
       {
         username: config.superAdminUsername,
+        name: config.superAdminUsername,
         role: 'superadmin',
         passwordHash: config.superAdminPasswordHash
       }
@@ -65,7 +90,24 @@ export class AdminAuth {
     this.dummyHashPromise = hashPassword(randomBytes(24).toString('base64url'));
   }
 
-  async authenticate(username: string, password: string): Promise<Account | null> {
+  async authenticateBackend(input: {
+    identifier: string;
+    password: string;
+    totpCode?: string;
+    recoveryCode?: string;
+    requestId: string;
+  }): Promise<BackendAdminSession> {
+    return this.backendAuth.authenticate(input.identifier, input.password, {
+      totpCode: input.totpCode,
+      recoveryCode: input.recoveryCode,
+      requestId: input.requestId
+    });
+  }
+
+  async authenticateEmergency(
+    username: string,
+    password: string
+  ): Promise<Account | null> {
     const normalized = username.trim().toLowerCase();
     const account = this.accounts.find(
       (candidate) => candidate.username.toLowerCase() === normalized
@@ -80,7 +122,7 @@ export class AdminAuth {
   }
 
   issueToken(
-    account: { username: string; role: AdminRole },
+    account: AdminTokenAccount,
     csrfToken = randomBytes(32).toString('base64url')
   ): Promise<IssuedToken> {
     const issuedAt = Math.floor(Date.now() / 1000);
@@ -89,7 +131,13 @@ export class AdminAuth {
       role: account.role,
       ver: this.stateStore.tokenVersion,
       typ: 'admin',
-      csr: csrfToken
+      csr: csrfToken,
+      name: account.name,
+      src: account.authSource,
+      backendId: account.backendId ?? null,
+      backendName: account.backendName ?? null,
+      region: account.region ?? null,
+      backendRole: account.backendRole ?? null
     })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
       .setSubject(account.username)
@@ -121,14 +169,24 @@ export class AdminAuth {
         typeof payload.ver !== 'number' ||
         typeof payload.csr !== 'string' ||
         payload.csr.length < 16 ||
-        typeof payload.exp !== 'number'
+        typeof payload.exp !== 'number' ||
+        (payload.src !== 'backend' && payload.src !== 'emergency')
       ) {
         return null;
       }
       if (payload.ver !== this.stateStore.tokenVersion) return null;
       return {
         username: payload.sub,
+        name: typeof payload.name === 'string' ? payload.name : payload.sub,
         role: payload.role,
+        authSource: payload.src,
+        backendId:
+          typeof payload.backendId === 'string' ? payload.backendId : null,
+        backendName:
+          typeof payload.backendName === 'string' ? payload.backendName : null,
+        region: typeof payload.region === 'string' ? payload.region : null,
+        backendRole:
+          typeof payload.backendRole === 'string' ? payload.backendRole : null,
         expiresAt: new Date(payload.exp * 1000).toISOString(),
         tokenVersion: payload.ver,
         csrfToken: payload.csr

@@ -2,26 +2,40 @@ import { useMemo, useState } from 'react';
 import { RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { usePolling } from '../lib/hooks';
+import { useLive } from '../contexts/LiveContext';
 import type { AdminRole } from '../types';
-import {
-  formatDateTime,
-  formatRelative,
-  roleLabel
-} from '../lib/format';
+import { formatDateTime, formatRelative, roleLabel } from '../lib/format';
 import { AccessDenied } from '../components/AccessDenied';
 import { EmptyState, ErrorBanner, PageLoader } from '../components/Feedback';
 import { useAuth } from '../contexts/AuthContext';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
+} from '@/components/ui/table';
 
-function outcomeClass(outcome: 'success' | 'denied' | 'failure'): string {
-  if (outcome === 'success') return 'badge success subtle';
-  if (outcome === 'denied') return 'badge warning subtle';
-  return 'badge danger subtle';
+function outcomeVariant(
+  outcome: 'success' | 'denied' | 'failure'
+): 'success' | 'warning' | 'destructive' {
+  if (outcome === 'success') return 'success';
+  if (outcome === 'denied') return 'warning';
+  return 'destructive';
 }
 
 export function AuditPage() {
   const { user } = useAuth();
+  const live = useLive();
   const [query, setQuery] = useState('');
-  const audit = usePolling((signal) => api.audit(250, signal), 5_000);
+  const audit = usePolling((signal) => api.audit(250, signal), 20_000, [
+    live.auditRevision
+  ]);
 
   const items = useMemo(() => {
     const all = audit.data?.items ?? [];
@@ -41,136 +55,155 @@ export function AuditPage() {
   }
 
   return (
-    <div className="page-stack">
-      {audit.error ? <ErrorBanner message={audit.error} onRetry={audit.refresh} /> : null}
+    <div className="space-y-4">
+      {audit.error ? (
+        <ErrorBanner message={audit.error} onRetry={audit.refresh} />
+      ) : null}
 
-      <div className="toolbar">
-        <div className="toolbar-copy">
-          <div className="strategy-chip">
-            <ShieldCheck size={14} />
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="info" className="gap-1.5">
+            <ShieldCheck className="size-3" />
             Super Admin visibility
-          </div>
-          <span className="updated-text">
+          </Badge>
+          <Badge variant={audit.data?.durable ? 'success' : 'neutral'}>
+            {audit.data?.durable ? 'MongoDB durable trail' : 'In-memory buffer'}
+          </Badge>
+          <span className="text-muted-foreground text-xs">
             {audit.data?.items.length ?? 0} of {audit.data?.capacity ?? 0} retained
-            actions · updated {audit.lastUpdated ? formatRelative(audit.lastUpdated) : '—'}
+            actions · updated{' '}
+            {audit.lastUpdated ? formatRelative(audit.lastUpdated) : '—'}
           </span>
         </div>
-        <div className="toolbar-actions">
-          <label className="search-field">
-            <Search size={15} />
-            <span className="sr-only">Search audit trail</span>
-            <input
+        <div className="flex items-center gap-2">
+          <div className="relative">
+            <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+            <Input
               type="search"
               placeholder="Search actor, action, target…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              className="h-9 w-full pl-8 sm:w-64"
+              aria-label="Search audit trail"
             />
-          </label>
-          <button
+          </div>
+          <Button
             type="button"
-            className="button ghost"
+            variant="outline"
+            size="sm"
             onClick={audit.refresh}
             disabled={audit.loading}
           >
-            <RefreshCw size={15} className={audit.loading ? 'spin' : ''} />
+            <RefreshCw className={audit.loading ? 'animate-spin' : ''} />
             Refresh
-          </button>
+          </Button>
         </div>
       </div>
 
-      <div className="info-strip subtle">
-        <ShieldCheck size={18} />
-        <div>
-          <strong>Administrative accountability</strong>
-          <span>
-            Login attempts, backend changes, routing updates, maintenance mode
-            and session revocation are recorded here. The audit buffer is
-            in-memory and resets when this instance restarts.
-          </span>
+      <div className="bg-muted/40 flex items-start gap-3 rounded-xl border px-4 py-3">
+        <ShieldCheck className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+        <div className="text-xs">
+          <p className="font-medium">Administrative accountability</p>
+          <p className="text-muted-foreground">
+            Login attempts, backend changes, routing updates, maintenance mode and
+            session revocation are recorded here.
+            {audit.data?.durable
+              ? ' Events are written to MongoDB and retained according to the configured TTL.'
+              : ' The audit buffer is in-memory and resets when this instance restarts; configure MongoDB for durable retention.'}
+          </p>
         </div>
       </div>
 
-      <section className="panel">
-        <header className="panel-header">
-          <div className="panel-title">
-            <span className="panel-icon"><ShieldCheck size={18} /></span>
+      <Card className="gap-0 py-0 shadow-none">
+        <CardHeader className="px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <span className="bg-muted text-muted-foreground flex size-8 items-center justify-center rounded-lg">
+              <ShieldCheck className="size-4" />
+            </span>
             <div>
-              <h2>Audit trail</h2>
-              <p>Newest administrative actions on this gateway instance</p>
+              <h2 className="text-sm font-semibold">Audit trail</h2>
+              <p className="text-muted-foreground text-xs">
+                Newest administrative actions on this gateway
+              </p>
             </div>
           </div>
-        </header>
-
-        {items.length === 0 ? (
-          <EmptyState
-            title="No audit events"
-            message={
-              query
-                ? 'No actions match this search. Try a different term.'
-                : 'Administrative actions will be recorded here as they occur.'
-            }
-          />
-        ) : (
-          <div className="table-scroll">
-            <table className="data-table audit-table">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Actor</th>
-                  <th>Role</th>
-                  <th>Action</th>
-                  <th>Target</th>
-                  <th>Outcome</th>
-                  <th>Details</th>
-                  <th>Request ID</th>
-                </tr>
-              </thead>
-              <tbody>
+        </CardHeader>
+        <CardContent className="p-0">
+          {items.length === 0 ? (
+            <EmptyState
+              title="No audit events"
+              message={
+                query
+                  ? 'No actions match this search. Try a different term.'
+                  : 'Administrative actions will be recorded here as they occur.'
+              }
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Time</TableHead>
+                  <TableHead>Actor</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Action</TableHead>
+                  <TableHead>Target</TableHead>
+                  <TableHead>Outcome</TableHead>
+                  <TableHead>Details</TableHead>
+                  <TableHead>Request ID</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {items.map((entry) => (
-                  <tr key={entry.id}>
-                    <td
-                      data-label="Time"
-                      className="mono nowrap"
+                  <TableRow key={entry.id}>
+                    <TableCell
+                      className="text-muted-foreground font-mono text-xs"
                       title={formatDateTime(entry.timestamp)}
                     >
                       {new Date(entry.timestamp).toLocaleTimeString()}
-                    </td>
-                    <td data-label="Actor">
-                      <strong>{entry.actor}</strong>
-                    </td>
-                    <td data-label="Role">
+                    </TableCell>
+                    <TableCell className="text-xs font-medium">
+                      {entry.actor}
+                    </TableCell>
+                    <TableCell className="text-xs">
                       {roleLabel(entry.role as AdminRole | 'unknown')}
-                    </td>
-                    <td data-label="Action">
-                      <span className="audit-action">{entry.action}</span>
-                    </td>
-                    <td data-label="Target">{entry.target ?? '—'}</td>
-                    <td data-label="Outcome">
-                      <span className={outcomeClass(entry.outcome)}>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="neutral" className="font-mono">
+                        {entry.action}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="max-w-[200px] truncate text-xs">
+                      {entry.target ?? '—'}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={outcomeVariant(entry.outcome)}>
                         {entry.outcome}
-                      </span>
-                    </td>
-                    <td data-label="Details">
-                      {Object.keys(entry.details).length ? (
-                        <span className="audit-details">
-                          {Object.entries(entry.details)
+                      </Badge>
+                    </TableCell>
+                    <TableCell
+                      className="text-muted-foreground max-w-[320px] truncate text-xs"
+                      title={Object.entries(entry.details)
+                        .map(([key, value]) => `${key}=${String(value)}`)
+                        .join(' · ')}
+                    >
+                      {Object.keys(entry.details).length
+                        ? Object.entries(entry.details)
                             .map(([key, value]) => `${key}=${String(value)}`)
-                            .join(' · ')}
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td data-label="Request ID" className="mono audit-request-id">
-                      <span title={entry.requestId}>{entry.requestId.slice(0, 16)}…</span>
-                    </td>
-                  </tr>
+                            .join(' · ')
+                        : '—'}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground max-w-[140px] truncate font-mono text-[10px]">
+                      <span title={entry.requestId}>
+                        {entry.requestId.slice(0, 16)}…
+                      </span>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

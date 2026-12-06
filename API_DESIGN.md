@@ -18,9 +18,9 @@ This document is the source of truth for the React admin dashboard and any autom
 1. **Transparent data plane.** Path, method, query, headers, body, status, response body, and relevant response headers are preserved. No `/api/v1/*` routes are reimplemented.
 2. **Separate control plane.** Admin APIs live under `/lb/admin`; the SPA lives under `/admin`; system probes live at `/healthz`, `/readyz`, `/lb/status`.
 3. **No silent duplication.** Unsafe HTTP methods are never automatically retried.
-4. **Only Admin and Super Admin can authenticate.** There is no public dashboard data API.
-5. **No database dependency.** Control state is optional file-backed JSON. Operational telemetry is bounded in memory.
-6. **Explicit scope.** Metrics, logs, rate limits, and controls belong to one gateway process. Multi-instance aggregation is deliberately out of scope.
+4. **Only backend Admin and Super Admin can authenticate.** The gateway verifies credentials against the live backend fleet; there is no public dashboard data API.
+5. **No database dependency by default.** Control state is optionally file-backed and can additionally use an independent MongoDB for state plus durable audit retention. Operational telemetry remains bounded in memory.
+6. **Explicit scope.** Metrics, logs, rate limits, and controls belong to one gateway process. MongoDB shares control state and audit history, but multi-instance telemetry aggregation is deliberately out of scope.
 7. **No false claims.** Default Round Robin is equal, not geographic or latency-aware.
 
 ---
@@ -37,7 +37,7 @@ This document is the source of truth for the React admin dashboard and any autom
 | Maintenance mode | — | ✅ |
 | Revoke all admin sessions | — | ✅ |
 
-Roles are enforced in the server. UI hiding is only a convenience.
+Roles are enforced in the server. UI hiding is only a convenience. Backend roles are mapped as `SUPER_ADMIN → superadmin` and `ADMIN → admin`; every other backend role is rejected with `403 ACCOUNT_NOT_AUTHORIZED`.
 
 Capabilities returned by `GET /lb/admin/auth/me` and login:
 
@@ -58,8 +58,12 @@ Capabilities returned by `GET /lb/admin/auth/me` and login:
 
 ### 3.1 Browser session (default dashboard flow)
 
-`POST /lb/admin/auth/login` with username/password:
+`POST /lb/admin/auth/login` with the administrator's backend `identifier` (phone or email) and `password`:
 
+- The gateway selects one healthy backend and sends the credentials once to `POST /api/v1/auth/login`.
+- Only backend roles `ADMIN` and `SUPER_ADMIN` are accepted and mapped to gateway roles.
+- If the backend returns `428 TWO_FACTOR_REQUIRED`, the gateway returns the same challenge without creating a session. The client resubmits with `totpCode` or `recoveryCode`.
+- The fleeting backend access token is revoked immediately and is never placed in a gateway cookie.
 - Sets `lccg_admin` — signed JWT, **HttpOnly**, SameSite=Strict, Secure in production, 8h default.
 - Sets `lccg_csrf` — readable random token for double-submit CSRF.
 - Returns the CSRF token and user/capabilities. It does **not** return the access token in cookie mode.
@@ -76,7 +80,7 @@ The server validates the header against both the cookie and the JWT-bound CSRF c
 
 ### 3.2 Bearer token (automation)
 
-`POST /lb/admin/auth/token` accepts the same credentials and returns `accessToken` **without** setting cookies. Send:
+`POST /lb/admin/auth/token` accepts the same backend credentials and returns `accessToken` **without** setting cookies. Send:
 
 ```http
 Authorization: Bearer <accessToken>
@@ -87,10 +91,10 @@ CSRF is not required for bearer-authenticated mutations because there is no ambi
 ### 3.3 Session lifecycle
 
 - JWT algorithm: HS256; issuer `lccg-lb`; audience `lccg-lb-admin`.
-- Claims include subject (username), role, token version, type, CSRF token, JTI, issue/expiry.
+- Claims include subject (backend email/phone/user id), mapped role, token version, type, CSRF token, JTI, issue/expiry, auth source, and the verifying backend identity.
 - `POST /lb/admin/sessions/revoke` (Super Admin) increments the persisted token version and clears the current cookies. All previously issued admin tokens become invalid immediately.
 - Logout clears cookies but cannot revoke an already-copied bearer token; use global revocation or rotate `ADMIN_JWT_SECRET`.
-- Admin credentials are environment-managed; there is no database user directory.
+- Normal admin identity comes from the backend fleet. `ADMIN_USERNAME`/`SUPER_ADMIN_USERNAME` env accounts are emergency-only and disabled unless `ADMIN_EMERGENCY_LOGIN=true`.
 
 ### 3.4 CSRF errors
 
@@ -173,7 +177,14 @@ Gateway-generated errors use a consistent JSON envelope:
 |---|---:|---|
 | `ADMIN_AUTH_REQUIRED` | 401 | No admin credential supplied |
 | `ADMIN_SESSION_INVALID` | 401 | JWT invalid, expired, or revoked |
-| `INVALID_CREDENTIALS` | 401 | Login failed (generic) |
+| `INVALID_CREDENTIALS` | 401 | Backend rejected the email/phone or password |
+| `ACCOUNT_NOT_AUTHORIZED` | 403 | Backend role is not `ADMIN` or `SUPER_ADMIN` |
+| `TWO_FACTOR_REQUIRED` | 428 | Backend requires a TOTP or recovery code |
+| `INVALID_2FA_CODE` | 400 | Backend rejected the supplied second factor |
+| `BACKEND_AUTH_RATE_LIMITED` | 429 | Backend login lockout/rate limit reached |
+| `BACKEND_AUTH_UNAVAILABLE` | 502/503 | No healthy backend or upstream auth failure |
+| `AUTH_BACKENDS_UNAVAILABLE` | 503 | No healthy backend available for login |
+| `EMERGENCY_LOGIN_DISABLED` | 404 | Emergency login is not enabled |
 | `CSRF_VALIDATION_FAILED` | 403 | Cookie-auth mutation without valid CSRF |
 | `ADMIN_ROLE_REQUIRED` | 403 | Endpoint requires `superadmin` |
 | `VALIDATION_ERROR` | 400 | Query/body failed Zod validation |
@@ -285,16 +296,28 @@ Returns backend IDs/names/regions/status/latency/circuit state and **no backend 
 Public, login-rate-limited. Body:
 
 ```json
-{ "username": "admin", "password": "…" }
+{
+  "identifier": "admin@example.com",
+  "password": "…",
+  "totpCode": "123456"
+}
 ```
+
+`identifier` accepts the backend phone number or email. `totpCode` and `recoveryCode` are optional and only used when the backend requires a second factor.
 
 Response `200` + `Set-Cookie`:
 
 ```json
 {
   "user": {
-    "username": "admin",
+    "username": "admin@example.com",
+    "name": "Admin User",
     "role": "admin",
+    "authSource": "backend",
+    "backendId": "lccg-1",
+    "backendName": "LCCG-1",
+    "region": "Oregon",
+    "backendRole": "ADMIN",
     "expiresAt": "2026-12-06T20:52:40.000Z"
   },
   "capabilities": {
@@ -310,23 +333,58 @@ Response `200` + `Set-Cookie`:
 }
 ```
 
-Errors: `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS`, `429 RATE_LIMITED`.
+Errors: `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS`, `403 ACCOUNT_NOT_AUTHORIZED`, `428 TWO_FACTOR_REQUIRED`, `429 BACKEND_AUTH_RATE_LIMITED`, `502 BACKEND_AUTH_UNAVAILABLE`, `400 INVALID_2FA_CODE`.
 
 ### 8.2 `POST /lb/admin/auth/token`
 
 Same body. Response includes `accessToken` and does not set cookies. Intended for short-lived automation; store it in a secret store, never in a browser.
 
-### 8.3 `POST /lb/admin/auth/logout`
+### 8.3 `POST /lb/admin/auth/emergency`
+
+Available only when `ADMIN_EMERGENCY_LOGIN=true`; otherwise `404 EMERGENCY_LOGIN_DISABLED`. Body:
+
+```json
+{ "username": "emergency-admin", "password": "…" }
+```
+
+This is the only endpoint that uses the env-managed scrypt accounts. Response has `authSource: "emergency"` and no backend identity.
+
+### 8.4 `GET /lb/admin/auth/config`
+
+Public. Reports backend-login availability without secrets:
+
+```json
+{
+  "backendLogin": true,
+  "emergencyLoginEnabled": false,
+  "totalBackends": 6,
+  "healthyBackends": 6,
+  "instanceId": "lccg-lb-oregon",
+  "version": "1.0.0"
+}
+```
+
+### 8.5 `POST /lb/admin/auth/logout`
 
 Clears `lccg_admin` and `lccg_csrf`. Returns `204`. Does not invalidate a copied JWT; use global revocation.
 
-### 8.4 `GET /lb/admin/auth/me`
+### 8.6 `GET /lb/admin/auth/me`
 
 Cookie or bearer auth.
 
 ```json
 {
-  "user": { "username": "admin", "role": "admin", "expiresAt": "…" },
+  "user": {
+    "username": "admin@example.com",
+    "name": "Admin User",
+    "role": "admin",
+    "authSource": "backend",
+    "backendId": "lccg-1",
+    "backendName": "LCCG-1",
+    "region": "Oregon",
+    "backendRole": "ADMIN",
+    "expiresAt": "…"
+  },
   "capabilities": { "canViewAudit": false, "…": true },
   "csrfToken": "…",
   "authMode": "cookie",
@@ -338,6 +396,17 @@ Cookie or bearer auth.
   }
 }
 ```
+
+### 8.7 `GET /lb/admin/events`
+
+Cookie or bearer auth. Returns `text/event-stream`. Events have the shape:
+
+```text
+event: state
+data: {"type":"state","at":"…","data":{"routingStrategy":"LEAST_CONNECTIONS",…}}
+```
+
+Event types: `snapshot` (initial), `state`, `health`, `audit`. The payload carries compact change notifications; clients should refetch the authoritative admin resource. Heartbeat comments are sent every 15 seconds.
 
 ---
 
@@ -864,9 +933,11 @@ Optional `STATE_FILE` JSON:
 - No secrets stored.
 - Environment backend config remains the source of truth for URLs/regions/health paths; the file stores only admin overrides, strategy, token version, maintenance.
 - Corrupt/unreadable state logs a warning and starts from environment defaults.
-- On restart, the disk must be mounted if persistence is expected.
+- On restart, the disk must be mounted if file persistence is expected.
 
-Metrics, request logs, error logs, and audit are intentionally **not** persisted. They are bounded memory rings.
+Optional `MONGODB_URI` stores the same state document in `gateway_state` and audit entries in `audit_events` with a TTL index (`MONGODB_AUDIT_RETENTION_DAYS`, default 90). At startup the Mongo state document is hydrated when available; saves are upserted and debounced. If Mongo is configured but unreachable, the gateway falls back to the file/memory store unless `MONGODB_REQUIRED=true`.
+
+Metrics, request logs, and error logs remain process-local bounded memory rings. Audit events are always kept in the in-memory ring and are additionally persisted to MongoDB when connected; `GET /lb/admin/audit` merges both sources.
 
 ---
 

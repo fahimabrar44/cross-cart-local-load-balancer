@@ -1,6 +1,7 @@
 import type {
   AdminConfig,
   AuditResponse,
+  AuthConfig,
   AuthMe,
   BackendsResponse,
   ErrorsResponse,
@@ -114,7 +115,8 @@ async function request<T>(
     if (
       response.status === 401 &&
       !path.startsWith('/auth/login') &&
-      !path.startsWith('/auth/token')
+      !path.startsWith('/auth/token') &&
+      !path.startsWith('/auth/emergency')
     ) {
       window.dispatchEvent(new Event('lccg:unauthorized'));
     }
@@ -146,12 +148,30 @@ export interface LogFilters {
   statusClass?: '2xx' | '3xx' | '4xx' | '5xx' | 'aborted' | '';
 }
 
+export interface LoginCodes {
+  totpCode?: string;
+  recoveryCode?: string;
+}
+
 export const api = {
-  login(username: string, password: string): Promise<LoginResponse> {
+  login(
+    identifier: string,
+    password: string,
+    codes: LoginCodes = {}
+  ): Promise<LoginResponse> {
     return request<LoginResponse>('/auth/login', {
+      method: 'POST',
+      body: { identifier, password, ...codes }
+    });
+  },
+  emergencyLogin(username: string, password: string): Promise<LoginResponse> {
+    return request<LoginResponse>('/auth/emergency', {
       method: 'POST',
       body: { username, password }
     });
+  },
+  authConfig(signal?: AbortSignal): Promise<AuthConfig> {
+    return request<AuthConfig>('/auth/config', { signal });
   },
   logout(): Promise<void> {
     return request<void>('/auth/logout', { method: 'POST' });

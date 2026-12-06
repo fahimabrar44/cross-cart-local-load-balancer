@@ -3,6 +3,8 @@ import type {
   HealthStatus,
   RequestOutcome
 } from '../types';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 
 export function HealthBadge({
   health,
@@ -12,42 +14,65 @@ export function HealthBadge({
   enabled?: boolean;
 }) {
   if (!enabled) {
-    return <span className="badge neutral"><span className="badge-dot" />Disabled</span>;
+    return (
+      <Badge variant="neutral">
+        <span className="bg-muted-foreground size-1.5 rounded-full" />
+        Disabled
+      </Badge>
+    );
   }
   if (health === 'healthy') {
-    return <span className="badge success"><span className="badge-dot" />Healthy</span>;
+    return (
+      <Badge variant="success">
+        <span className="size-1.5 rounded-full bg-current" />
+        Healthy
+      </Badge>
+    );
   }
   if (health === 'unhealthy') {
-    return <span className="badge danger"><span className="badge-dot" />Unhealthy</span>;
+    return (
+      <Badge variant="destructive">
+        <span className="size-1.5 rounded-full bg-current" />
+        Unhealthy
+      </Badge>
+    );
   }
-  return <span className="badge warning"><span className="badge-dot" />Checking</span>;
+  return (
+    <Badge variant="warning">
+      <span className="size-1.5 rounded-full bg-current" />
+      Checking
+    </Badge>
+  );
 }
 
 export function CircuitBadge({ state }: { state: CircuitState }) {
   if (state === 'open') {
-    return <span className="badge danger subtle">Breaker open</span>;
+    return <Badge variant="destructive">Breaker open</Badge>;
   }
   if (state === 'half_open') {
-    return <span className="badge warning subtle">Half-open</span>;
+    return <Badge variant="warning">Half-open</Badge>;
   }
-  return <span className="badge neutral subtle">Breaker closed</span>;
+  return <Badge variant="neutral">Breaker closed</Badge>;
 }
 
 export function OutcomeBadge({ outcome }: { outcome: RequestOutcome }) {
-  if (outcome === 'success') {
-    return <span className="badge success subtle">Success</span>;
-  }
-  if (outcome === 'client_error') {
-    return <span className="badge warning subtle">Client error</span>;
-  }
-  if (outcome === 'aborted') {
-    return <span className="badge neutral subtle">Aborted</span>;
-  }
-  return <span className="badge danger subtle">Server error</span>;
+  if (outcome === 'success') return <Badge variant="success">Success</Badge>;
+  if (outcome === 'client_error')
+    return <Badge variant="warning">Client error</Badge>;
+  if (outcome === 'aborted') return <Badge variant="neutral">Aborted</Badge>;
+  return <Badge variant="destructive">Server error</Badge>;
 }
 
 export function StatusCode({ status }: { status: number }) {
   const tone =
-    status >= 500 ? 'danger' : status >= 400 ? 'warning' : status >= 300 ? 'info' : 'success';
-  return <span className={`status-code ${tone}`}>{status}</span>;
+    status >= 500
+      ? 'text-red-600 dark:text-red-400'
+      : status >= 400
+        ? 'text-amber-600 dark:text-amber-400'
+        : status >= 300
+          ? 'text-sky-600 dark:text-sky-400'
+          : 'text-emerald-600 dark:text-emerald-400';
+  return (
+    <span className={cn('font-mono text-xs font-semibold', tone)}>{status}</span>
+  );
 }

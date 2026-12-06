@@ -3,7 +3,7 @@
 Production-oriented API gateway, load balancer, and administrative control plane for the six existing Cross Cart Global (`LCCG`) Render backends.
 
 - **Runtime:** Node.js 24 LTS (Docker), TypeScript, Express 5
-- **Service:** `LCCG-LB` / Render service name `lccg-lb`
+- **Service:** `LCCG-LB` / Render service name `lccg-lb` (live control plane: `https://lccg-main.onrender.com`)
 - **Region:** Oregon
 - **Port:** `10000`
 - **Health check:** `GET /healthz`
@@ -11,7 +11,7 @@ Production-oriented API gateway, load balancer, and administrative control plane
 - **Admin API:** `/lb/admin/*`
 - **Backend paths:** fully transparent; every non-reserved path/method/query/body is proxied unchanged
 
-> LCCG-LB does not modify, rebuild, or replace the existing six services. It does not connect to MongoDB and does not require Redis. It is a separate Docker Render Web Service.
+> LCCG-LB does not modify, rebuild, or replace the existing six services. It does not use the backends' MongoDB for API traffic and does not require Redis. It is a separate Docker Render Web Service. An optional, independent MongoDB connection can be configured for the gateway's own control state and durable audit trail.
 
 ---
 
@@ -27,15 +27,17 @@ flowchart LR
   LB -->|Round Robin| B4[LCCG-3<br/>Singapore]
   LB -->|Round Robin| B5[LCCG-4<br/>Frankfurt]
   LB -->|Round Robin| B6[LCCG-5<br/>Ohio]
-  B1 & B2 & B3 & B4 & B5 & B6 --> DB[(Shared MongoDB<br/>unchanged)]
+  B1 & B2 & B3 & B4 & B5 & B6 --> DB[(Shared API MongoDB<br/>unchanged)]
+  LB -. admin login .-> B1 & B2 & B3 & B4 & B5 & B6
+  LB -. optional control state<br/>and audit .-> M[(LCCG-LB MongoDB<br/>optional)]
   LB -. health probes .-> B1 & B2 & B3 & B4 & B5 & B6
 ```
 
 **Data plane:** streaming reverse proxy with round robin, health gating, circuit breakers, safe retries, metrics, request logs, timeouts, body limits, and CORS/security controls.
 
-**Control plane:** stateless JWT admin sessions (HTTP-only cookie + CSRF or bearer token), live dashboard, backend enable/disable, per-backend health checks, circuit reset, routing strategy, request/error logs, audit trail, maintenance mode, and global session revocation.
+**Control plane:** administrators sign in with their existing LCCG backend phone/email and password. The gateway forwards the login once to a healthy backend, accepts only `ADMIN` or `SUPER_ADMIN`, then issues its own stateless JWT admin session (HTTP-only cookie + CSRF or bearer token). Backend 2FA challenges (`428 TWO_FACTOR_REQUIRED`) are supported. The rest of the control plane provides a live dashboard, backend enable/disable, per-backend health checks, circuit reset, routing strategy, request/error logs, audit trail, maintenance mode, and global session revocation.
 
-**State:** the gateway deliberately uses **no database**. Operational control state is held in memory and optionally persisted to a small JSON file. Metrics, logs, and audit data are intentionally process-local and bounded.
+**State:** the gateway uses no database by default. Operational control state is held in memory and optionally persisted to a small JSON file or an independent MongoDB database (`MONGODB_URI`). When MongoDB is configured it also stores the durable audit trail with a TTL and feeds the authenticated realtime admin stream. Metrics, request logs, and error logs remain process-local and bounded by design.
 
 **Container process:** the image builds all assets in multi-stage builds. A tiny entrypoint fixes ownership of a freshly mounted Render persistent disk and then drops to the unprivileged `node` user before starting the gateway (`su-exec`).
 
@@ -100,10 +102,10 @@ Full evidence and route groups: [`docs/BACKEND_CONTRACT.md`](docs/BACKEND_CONTRA
 | Request IDs | Accepted/sanitized client ID or generated UUID; returned as `X-Request-Id`; forwarded to backend |
 | Idempotency | `Idempotency-Key` forwarded untouched; automatic retry is still forbidden for unsafe methods |
 | Observability | Structured JSON logs, bounded request/error buffers, latency/error metrics, backend counters, uptime |
-| Admin auth | Two env-managed roles (`admin`, `superadmin`), scrypt password hashes, HS256 JWT, HTTP-only cookie, CSRF, bearer mode for automation |
+| Admin auth | Backend-authenticated fleet login (phone/email + password, optional TOTP/recovery code); only backend `ADMIN`/`SUPER_ADMIN` are accepted; gateway HS256 JWT, HTTP-only cookie, CSRF, bearer mode for automation; optional emergency env account |
 | Security | CORS allowlist, Helmet headers, CSP on admin UI, HSTS in production, rate limiting, body limits, secret redaction, gateway-cookie stripping |
-| Dashboard | React 19 + Vite SPA, responsive Cross Cart theme, dark/light mode, charts, backend controls, logs, audit, maintenance mode |
-| Persistence | Optional atomic JSON state file; no database/Redis dependency |
+| Dashboard | React 19 + Vite SPA using shadcn/ui and Tailwind CSS, responsive Cross Cart theme, dark/light mode, charts, backend controls, logs, audit, maintenance mode, live SSE change feed |
+| Persistence | Optional atomic JSON state file and optional MongoDB for control state + durable audit retention; no Redis dependency |
 | Deployment | Multi-stage Dockerfile, non-root user, `dumb-init`, health check, graceful SIGTERM, Render blueprint |
 
 ---
@@ -178,9 +180,11 @@ npm run build
 
 `npm run build` compiles the TypeScript server and builds the React dashboard into `admin/dist`.
 
-### 5.3 Generate credentials and secrets
+### 5.3 Credentials, backend login, and secrets
 
-Generate an scrypt hash for **each** administrator password:
+Normal dashboard login uses the existing LCCG backend. Use an account whose backend role is `ADMIN` or `SUPER_ADMIN`; no extra backend user needs to be created. The gateway calls `POST /api/v1/auth/login` on a healthy backend and supports the backend's TOTP/recovery-code challenge.
+
+The environment accounts are **emergency-only**. Generate an scrypt hash for each fallback password:
 
 ```bash
 npm run hash-password -- "A-long-unique-admin-password"
@@ -199,7 +203,19 @@ Copy `.env.example` to `.env` and fill every value. **Wrap scrypt hashes in sing
 ```dotenv
 ADMIN_PASSWORD_HASH='scrypt$16384$8$1$...$...'
 SUPER_ADMIN_PASSWORD_HASH='scrypt$16384$8$1$...$...'
+ADMIN_EMERGENCY_LOGIN=false
 ```
+
+MongoDB is optional. To persist control state and the audit trail:
+
+```dotenv
+MONGODB_URI=mongodb+srv://user:password@cluster/lccg?retryWrites=true&w=majority
+MONGODB_DB=lccg_lb
+MONGODB_REQUIRED=false
+MONGODB_AUDIT_RETENTION_DAYS=90
+```
+
+Leave `MONGODB_URI` empty to use memory plus `STATE_FILE`. Never point this at the production API database: use a separate database or cluster for the control plane.
 
 ### 5.4 Run locally over HTTP
 
@@ -271,8 +287,12 @@ The complete annotated list is in [`.env.example`](.env.example). Key variables:
 | `BACKEND_n_URL/ID/NAME/REGION/HEALTH_PATH/WEIGHT/ENABLED` | See `.env.example` | Central backend registry |
 | `BACKEND_SHARED_SECRET` | empty | Optional outbound `X-Gateway-Secret` to backends/health checks |
 | `LB_STRATEGY` | `ROUND_ROBIN` | `ROUND_ROBIN`, `WEIGHTED_ROUND_ROBIN`, `LEAST_CONNECTIONS` |
-| `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` | required | Admin role credentials |
-| `SUPER_ADMIN_USERNAME` / `SUPER_ADMIN_PASSWORD_HASH` | required | Super Admin role credentials; must differ |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` | required | Emergency fallback account. Not used for normal login while `ADMIN_EMERGENCY_LOGIN=false` |
+| `SUPER_ADMIN_USERNAME` / `SUPER_ADMIN_PASSWORD_HASH` | required | Emergency Super Admin fallback; must differ from the admin account |
+| `ADMIN_EMERGENCY_LOGIN` | `false` | Enables `POST /lb/admin/auth/emergency` for break-glass access only |
+| `BACKEND_AUTH_LOGIN_PATH` | `/api/v1/auth/login` | Backend fleet login endpoint |
+| `BACKEND_AUTH_LOGOUT_PATH` | `/api/v1/auth/logout` | Used to revoke the fleeting backend session created for role verification |
+| `BACKEND_AUTH_TIMEOUT_MS` | `15000` | Backend authentication timeout |
 | `ADMIN_JWT_SECRET` | required (32+ chars) | HS256 signing key; rotate to invalidate sessions |
 | `ADMIN_JWT_TTL_SECONDS` | `28800` | Admin session lifetime (8 hours) |
 | `ADMIN_COOKIE_SECURE` | by env | Must be `true` on HTTPS deployments |
@@ -296,6 +316,11 @@ The complete annotated list is in [`.env.example`](.env.example). Key variables:
 | `ADMIN_RATE_LIMIT_MAX` | `120` | Admin API rate limit per window |
 | `LOGIN_RATE_LIMIT_MAX` | `10` | Failed login attempts per 15 minutes |
 | `STATE_FILE` | empty | Optional JSON control-state persistence; Render recommends `/app/data/gateway-state.json` |
+| `MONGODB_URI` | empty | Optional independent MongoDB for control state + durable audit. `mongodb://` or `mongodb+srv://` |
+| `MONGODB_DB` | `lccg_lb` | Mongo database name |
+| `MONGODB_REQUIRED` | `false` | When true, startup fails if MongoDB cannot be reached |
+| `MONGODB_TIMEOUT_MS` | `5000` | Mongo server-selection/connect timeout |
+| `MONGODB_AUDIT_RETENTION_DAYS` | `90` | TTL for persisted audit events |
 | `ADMIN_UI_DIR` | `admin/dist` | Built dashboard directory |
 | `LOG_LEVEL` | `info` | Pino structured log level |
 | `REQUEST_LOG_BUFFER_SIZE` / `ERROR_LOG_BUFFER_SIZE` | `500` / `200` | Bounded admin log buffers |
@@ -310,7 +335,9 @@ Configuration is validated at boot. Placeholder credentials, invalid scrypt hash
 
 URL: `/admin` (same origin as the gateway).
 
-Only two roles can authenticate:
+Only backend accounts with the `ADMIN` or `SUPER_ADMIN` role can authenticate. The gateway sends the phone/email and password once to a healthy backend (`POST /api/v1/auth/login`), maps `SUPER_ADMIN` → `superadmin` and `ADMIN` → `admin`, and rejects every other role. 2FA-enabled backend accounts receive the normal backend `428 TWO_FACTOR_REQUIRED` challenge and the dashboard prompts for a TOTP or recovery code. The fleeting backend access token is revoked immediately and never stored in the gateway cookie.
+
+`ADMIN_USERNAME` / `SUPER_ADMIN_USERNAME` and their scrypt hashes remain required but are **emergency-only** accounts. They are ignored by normal login and are reachable only via `POST /lb/admin/auth/emergency` when `ADMIN_EMERGENCY_LOGIN=true`.
 
 | Capability | Admin | Super Admin |
 |---|:---:|:---:|
@@ -321,6 +348,8 @@ Only two roles can authenticate:
 | Enable/disable maintenance mode | — | ✅ |
 | View audit trail | — | ✅ |
 | Revoke every admin session | — | ✅ |
+
+Within the control plane the mapped backend roles have the capabilities above. The dashboard is built with **shadcn/ui** primitives on Tailwind CSS and subscribes to an authenticated SSE feed (`GET /lb/admin/events`) that triggers immediate refreshes for state, health and audit changes; periodic polling remains as a fallback.
 
 The browser session is a signed **HTTP-only, SameSite=Strict cookie**. State-changing requests also require a CSRF token (double-submit cookie + JWT-bound token). Bearer tokens are available only through `POST /lb/admin/auth/token` for automation; the dashboard never stores tokens in localStorage.
 
@@ -352,10 +381,13 @@ Dashboard features:
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| `POST` | `/auth/login` | Public + rate limited | Cookie session + CSRF token |
-| `POST` | `/auth/token` | Public + rate limited | Bearer token for automation |
+| `POST` | `/auth/login` | Public + rate limited | Backend-authenticated cookie session + CSRF token; accepts `identifier`, `password`, optional `totpCode`/`recoveryCode` |
+| `POST` | `/auth/token` | Public + rate limited | Backend-authenticated bearer token for automation |
+| `POST` | `/auth/emergency` | Public + rate limited, only when enabled | Emergency env-account login; disabled by default |
+| `GET` | `/auth/config` | Public | Backend-login availability, emergency-login flag, fleet health |
 | `POST` | `/auth/logout` | Public | Clear cookies |
-| `GET` | `/auth/me` | Admin/Super Admin | Session and capabilities |
+| `GET` | `/auth/me` | Admin/Super Admin | Session, backend identity, and capabilities |
+| `GET` | `/events` | Admin/Super Admin | Authenticated SSE stream of state, health and audit change events |
 | `GET` | `/overview` | Admin/Super Admin | Dashboard data, charts, summaries, recent requests |
 | `GET` | `/backends` | Admin/Super Admin | Backend fleet snapshots |
 | `GET` | `/backends/:id` | Admin/Super Admin | One backend |
@@ -366,8 +398,8 @@ Dashboard features:
 | `GET` / `PATCH` | `/routing` | Admin/Super Admin | Read/update strategy |
 | `GET` | `/logs` | Admin/Super Admin | Filtered bounded request log |
 | `GET` | `/errors` | Admin/Super Admin | Gateway/backend/health errors |
-| `GET` | `/config` | Admin/Super Admin | Sanitized effective configuration |
-| `GET` | `/audit` | Super Admin | Administrator audit trail |
+| `GET` | `/config` | Admin/Super Admin | Sanitized effective configuration, including Mongo persistence status |
+| `GET` | `/audit` | Super Admin | Administrator audit trail (Mongo history merged with live buffer) |
 | `POST` | `/maintenance` | Super Admin | Reject API traffic with 503 while keeping admin available |
 | `POST` | `/sessions/revoke` | Super Admin | Invalidate every admin session |
 
@@ -405,7 +437,7 @@ Selection is synchronous inside Node's event loop, so concurrent request arrival
 - **Weighted Round Robin** — smooth weighted selection using each backend's persisted weight (1–100).
 - **Least Connections** — selects the healthy backend with the lowest `(activeConnections + 1) / weight` score.
 
-Admins can switch strategies at runtime; the choice is persisted when `STATE_FILE` is writable.
+Admins can switch strategies at runtime; the choice is persisted when `STATE_FILE` is writable or MongoDB is connected. When both are configured, MongoDB is hydrated at startup and remains authoritative for gateway state.
 
 ### Region reality (no false geo claims)
 
@@ -531,15 +563,16 @@ A failed POST is returned to the caller once; the gateway never duplicates the b
 
 ## 12. Persistence and multi-instance operation
 
-- No MongoDB connection.
 - No Redis requirement.
+- The API data plane does not use the backends' MongoDB. The gateway can optionally connect to an **independent** MongoDB (`MONGODB_URI`) for its own control state and durable audit trail.
 - Admin sessions are stateless JWTs, not in-memory session records.
-- Admin login, metrics, request logs, error logs, and audit ring buffers are bounded in memory.
-- Control state (`routingStrategy`, backend enable/weight overrides, token version, maintenance mode) can be persisted atomically to `STATE_FILE`.
-- Render service config mounts a 1 GB disk at `/app/data` and sets `STATE_FILE=/app/data/gateway-state.json`. If the disk is removed, admin changes are lost on restart/redeploy.
+- Metrics, request logs, and error logs are bounded in memory. Audit events also stay in a bounded in-memory buffer, while MongoDB optionally stores the durable copy with a TTL (`MONGODB_AUDIT_RETENTION_DAYS`).
+- Control state (`routingStrategy`, backend enable/weight overrides, token version, maintenance mode) can be persisted atomically to `STATE_FILE` and/or MongoDB. If Mongo is configured and reachable at startup, its document is hydrated into the gateway; otherwise the file/in-memory fallback is used.
+- If MongoDB is configured but unreachable, the gateway keeps serving unless `MONGODB_REQUIRED=true`; `/lb/admin/config` reports the degraded persistence status.
+- Render service config mounts a 1 GB disk at `/app/data` and sets `STATE_FILE=/app/data/gateway-state.json`. If the disk is removed, file-backed admin changes are lost on restart/redeploy.
 - Rate limiting uses an in-process memory store.
 
-**Multiple LCCG-LB instances:** health checks and proxying work independently, but metrics/logs/rate limits are per process and admin toggles are not shared. Do not scale the control plane horizontally without adding a shared state/telemetry layer. The blueprint is intentionally a single gateway instance. Deploy one instance for deterministic admin control.
+**Multiple LCCG-LB instances:** health checks and proxying work independently, but metrics/logs/rate limits are per process and request telemetry is not shared. Control state and audit history can be shared through MongoDB, while the realtime SSE feed remains local to each gateway process. The blueprint is intentionally a single gateway instance. Deploy one instance for deterministic admin control.
 
 ---
 
@@ -547,7 +580,7 @@ A failed POST is returned to the caller once; the gateway never duplicates the b
 
 Implemented controls:
 
-- **Admin credentials** are scrypt hashes (N=16384, r=8, p=1), never plaintext. Startup fails on placeholders or malformed hashes.
+- **Admin authentication** is delegated to the live backend fleet. Only backend `ADMIN`/`SUPER_ADMIN` roles are accepted, backend 2FA challenges pass through, and the fleeting backend session is revoked. Emergency env accounts use scrypt hashes (N=16384, r=8, p=1), never plaintext, and are disabled unless `ADMIN_EMERGENCY_LOGIN=true`.
 - **JWT** HS256, issuer/audience restricted, token version for global revocation, 8-hour default lifetime.
 - **Cookies** HTTP-only, Secure in production, SameSite=Strict. CSRF token is bound into the JWT and also double-submitted.
 - **Roles** enforced server-side; superadmin-only audit/maintenance/session revocation.
@@ -605,9 +638,9 @@ Never commit `.env` or any generated secret. The lockfiles are intentionally inc
 9. Run the post-deploy smoke test:
 
 ```bash
-SMOKE_ADMIN_USERNAME='...' SMOKE_ADMIN_PASSWORD='...' \
+SMOKE_ADMIN_IDENTIFIER='admin@example.com' SMOKE_ADMIN_PASSWORD='...' \
 SMOKE_STATUS_TOKEN='...' \
-npm run smoke -- --url https://YOUR-LCCG-LB.onrender.com
+npm run smoke -- --url https://lccg-main.onrender.com
 ```
 
 Do not use the admin password in shell history on shared machines; prefer a temporary environment or a password manager.
@@ -655,7 +688,7 @@ The dashboard is included in the Render Docker image at `/admin`, but it can als
 | `VITE_BASE_PATH` | `/` | Build-time public |
 | `VITE_ADMIN_API_ROOT` | `/api/gateway` | Build-time public |
 | `VITE_ADMIN_API_PROXY` | `1` | Build-time public |
-| `GATEWAY_ORIGIN` | `https://YOUR-LCCG-LB.onrender.com` | Server-only function secret/config |
+| `GATEWAY_ORIGIN` | `https://lccg-main.onrender.com` | Server-only function secret/config |
 
 The browser calls `https://YOUR-ADMIN.vercel.app/api/gateway`; the function in `admin/api/gateway.js` relays only `/lb/admin/*` to the fixed Render gateway. It forwards cookies, CSRF and authorization headers, relays multiple `Set-Cookie` headers, strips browser Origin/Vercel headers, caps admin bodies at 1 MiB, and rejects paths outside `/lb/admin`.
 
@@ -721,13 +754,16 @@ The suite uses real loopback HTTP mock backends and exercises the full gateway, 
 - Multipart upload streaming
 - Streamed upstream responses
 - Request body limits
-- Auth: wrong credentials, cookie flags, CSRF, role enforcement, bearer automation, status token
+- Backend-authenticated admin login: role mapping, unauthorized backend roles, 2FA challenge, emergency-login gating
+- Authenticated SSE change stream and anonymous rejection
+- Cookie flags, CSRF, role enforcement, bearer automation, status token
+- MongoDB unreachable fallback: gateway remains available and reports degraded persistence
 - Admin backend disable and traffic re-routing
 - Maintenance mode and global session revocation
 - Graceful shutdown drains an in-flight request and stops new connections
 - Rate limiting
 
-**Executed result on 2026-12-06:** `6 test files passed, 32 tests passed` in ~6s.
+**Executed result on 2026-12-06:** `7 test files passed, 37 tests passed` in ~20s (the Mongo fallback test includes its connection timeout).
 
 ### 16.2 Local load test
 
@@ -782,7 +818,7 @@ npm run smoke -- --url https://YOUR-LCCG-LB.onrender.com \
   --status-token "$LB_STATUS_TOKEN"
 ```
 
-Optionally set `SMOKE_ADMIN_USERNAME` and `SMOKE_ADMIN_PASSWORD` to exercise login, `/auth/me`, overview, and logout.
+Optionally set `SMOKE_ADMIN_IDENTIFIER` (backend phone/email) and `SMOKE_ADMIN_PASSWORD` to exercise backend login, `/auth/me`, overview, and logout. Add `SMOKE_ADMIN_TOTP` or `SMOKE_ADMIN_RECOVERY_CODE` for 2FA accounts.
 
 ### 16.5 Vercel admin proxy verification
 
@@ -852,7 +888,7 @@ Start with [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md). Common cases:
 
 See [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) for the full checklist. Minimum before go-live:
 
-- [ ] Unique Admin and Super Admin passwords, scrypt hashes, no placeholders
+- [ ] Backend `ADMIN`/`SUPER_ADMIN` account verified; optional emergency scrypt hashes generated with no placeholders
 - [ ] 32+ byte JWT secret and optional status token generated and stored in Render secrets
 - [ ] `NODE_ENV=production`, `ADMIN_COOKIE_SECURE=true`, correct `PUBLIC_BASE_URL`
 - [ ] Exact CORS origin allowlist; wildcard impossible
@@ -860,7 +896,9 @@ See [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) for the full 
 - [ ] Health acceptance policy reviewed against current Redis-degraded behavior
 - [ ] `TRUST_PROXY` validated for the Render/Cloudflare chain
 - [ ] Rate limits and request-body limits reviewed against real traffic
-- [ ] Dashboard smoke test and authenticated admin APIs pass
+- [ ] Dashboard smoke test and backend-authenticated admin APIs pass
+- [ ] Backend `ADMIN`/`SUPER_ADMIN` test account and 2FA path verified
+- [ ] `MONGODB_URI` configured on a separate control-plane database, or intentional file/memory fallback documented
 - [ ] `/lb/status` monitored externally with a scoped token
 - [ ] Backend shared-secret enforcement and direct-access restriction migration planned
 - [ ] Docker image built and smoke-tested in a Docker-enabled environment
@@ -873,9 +911,9 @@ See [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) for the full 
 
 - **HTTP only.** WebSocket upgrades and HTTP/2 end-to-end proxying are not implemented; Render terminates TLS and HTTP/2 at its edge. Existing REST/JSON/multipart traffic is supported.
 - **No geographic or latency optimization by default.** Round Robin gives Oregon 3/6 of equal traffic (half), with Ohio, Singapore, and Frankfurt receiving one-sixth each.
-- **Process-local telemetry and rate limits.** Multiple gateway instances do not share metrics/logs/rate-limit state or admin overrides.
+- **Process-local telemetry and rate limits.** Multiple gateway instances do not share metrics/logs/rate-limit state. Control state and audit history can be shared through optional MongoDB, but SSE updates are process-local.
 - **Health acceptance is configurable but static.** There is no per-dependency (e.g., Redis-only) routing policy.
-- **Admin accounts are environment-managed.** There is no database-backed user directory, password reset UI, or 2FA; rotate via Render env and restart.
+- **Admin identity comes from the backend fleet.** The gateway has no separate user directory or password-reset UI; role and 2FA policy are owned by the LCCG backend. Emergency env accounts are disabled by default.
 - **Direct backend access cannot be blocked by LCCG-LB alone.** The existing public Render services must validate the shared secret or be network-restricted.
 - **Gateway request bodies are streamed, not inspected.** Application-level validation remains the backends' responsibility.
 - **Auto-retry is intentionally restricted** to GET/HEAD; this is a safety property, not an omission.

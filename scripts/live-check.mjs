@@ -90,13 +90,22 @@ try {
       .join(' | ')}`
   );
 
-  const username = process.env.LIVE_CHECK_ADMIN_USERNAME;
+  const identifier =
+    process.env.LIVE_CHECK_ADMIN_IDENTIFIER ??
+    process.env.LIVE_CHECK_ADMIN_USERNAME;
   const password = process.env.LIVE_CHECK_ADMIN_PASSWORD;
-  if (username && password) {
+  const totpCode = process.env.LIVE_CHECK_ADMIN_TOTP;
+  const recoveryCode = process.env.LIVE_CHECK_ADMIN_RECOVERY_CODE;
+  if (identifier && password) {
     const login = await fetch(`${baseUrl}/lb/admin/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({
+        identifier,
+        password,
+        ...(totpCode ? { totpCode } : {}),
+        ...(recoveryCode ? { recoveryCode } : {})
+      }),
       signal: AbortSignal.timeout(15_000)
     });
     const loginBody = await login.json();
@@ -120,7 +129,7 @@ try {
     });
   } else {
     console.log(
-      'SKIP admin login check (set LIVE_CHECK_ADMIN_USERNAME/LIVE_CHECK_ADMIN_PASSWORD)'
+      'SKIP admin login check (set LIVE_CHECK_ADMIN_IDENTIFIER/LIVE_CHECK_ADMIN_PASSWORD; optional LIVE_CHECK_ADMIN_TOTP or LIVE_CHECK_ADMIN_RECOVERY_CODE)'
     );
   }
 

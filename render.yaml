@@ -50,10 +50,33 @@ services:
         generateValue: true
       - key: ADMIN_COOKIE_SECURE
         value: "true"
+      # Emergency break-glass accounts only. Normal login is delegated to the
+      # backend fleet and accepts only ADMIN/SUPER_ADMIN backend roles.
+      - key: ADMIN_EMERGENCY_LOGIN
+        value: "false"
+      - key: BACKEND_AUTH_LOGIN_PATH
+        value: /api/v1/auth/login
+      - key: BACKEND_AUTH_LOGOUT_PATH
+        value: /api/v1/auth/logout
+      - key: BACKEND_AUTH_TIMEOUT_MS
+        value: "15000"
       # Render generates a strong value automatically. You can also set one
       # manually; empty/weak values are disabled without blocking startup.
       - key: LB_STATUS_TOKEN
         generateValue: true
+
+      # Optional independent MongoDB for control state + durable audit.
+      # Leave MONGODB_URI unset to use the Render disk state file only.
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB
+        value: lccg_lb
+      - key: MONGODB_REQUIRED
+        value: "false"
+      - key: MONGODB_TIMEOUT_MS
+        value: "5000"
+      - key: MONGODB_AUDIT_RETENTION_DAYS
+        value: "90"
 
       # Optional outbound backend authentication header.
       - key: BACKEND_SHARED_SECRET

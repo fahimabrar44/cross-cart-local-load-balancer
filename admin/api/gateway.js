@@ -140,6 +140,8 @@ export default {
       body = await request.arrayBuffer();
     }
 
+    const isEventStream = target.pathname === '/lb/admin/events';
+
     let upstream;
     try {
       upstream = await fetch(target, {
@@ -147,7 +149,10 @@ export default {
         headers: upstreamHeaders,
         body,
         redirect: 'manual',
-        signal: AbortSignal.timeout(30_000)
+        // The authenticated SSE feed is intentionally long-lived. Other admin
+        // calls keep a hard 30s ceiling so a stuck gateway cannot pin a Vercel
+        // function forever.
+        signal: isEventStream ? undefined : AbortSignal.timeout(30_000)
       });
     } catch {
       return jsonError(

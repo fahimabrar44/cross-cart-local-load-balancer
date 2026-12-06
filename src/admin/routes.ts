@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Config } from '../config.js';
 import { createAdminConfigView } from '../config.js';
 import type { AdminAuth } from '../auth/admin-auth.js';
+import { BackendAuthError } from '../auth/backend-auth.js';
 import { createAdminAuthMiddleware, requireRole } from '../auth/middleware.js';
 import type { BackendRegistry } from '../core/registry.js';
 import type { LoadBalancer } from '../core/balancer.js';
@@ -11,10 +12,12 @@ import type { Metrics } from '../core/metrics.js';
 import type { RequestLogStore } from '../core/log-store.js';
 import type { StateStore } from '../core/state-store.js';
 import type { AuditStore } from '../core/audit-store.js';
+import type { AdminEventBus } from '../core/event-bus.js';
+import type { MongoStore } from '../core/mongo-store.js';
 import type { Logger } from '../logger.js';
 import type { LoadBalancingStrategy } from '../types.js';
 import type { RateLimiters } from '../middleware/rate-limit.js';
-import { sendGatewayError } from '../utils/http.js';
+import { sanitizeLogText, sendGatewayError } from '../utils/http.js';
 
 const STRATEGIES = [
   'ROUND_ROBIN',
@@ -22,7 +25,14 @@ const STRATEGIES = [
   'LEAST_CONNECTIONS'
 ] as const;
 
-const loginSchema = z.object({
+const backendLoginSchema = z.object({
+  identifier: z.string().trim().min(3).max(120),
+  password: z.string().min(6).max(128),
+  totpCode: z.string().regex(/^\d{6}$/).optional(),
+  recoveryCode: z.string().trim().min(6).max(32).optional()
+});
+
+const emergencyLoginSchema = z.object({
   username: z.string().trim().min(1).max(64),
   password: z.string().min(1).max(256)
 });
@@ -71,6 +81,8 @@ interface AdminRouterDeps {
   logStore: RequestLogStore;
   stateStore: StateStore;
   auditStore: AuditStore;
+  eventBus: AdminEventBus;
+  getMongo: () => MongoStore | null;
   logger: Logger;
   rateLimiters: RateLimiters;
 }
@@ -90,6 +102,10 @@ function validationError(
       .join('; '),
     req.id
   );
+}
+
+function sanitizeLoginActor(value: string): string {
+  return sanitizeLogText(value, 120);
 }
 
 function audit(
@@ -124,6 +140,8 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
     logStore,
     stateStore,
     auditStore,
+    eventBus,
+    getMongo,
     logger,
     rateLimiters
   } = deps;
@@ -137,50 +155,203 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
     next();
   });
 
-  const issueSession = async (
+  const sendBackendAuthFailure = (
+    req: Request,
+    res: Response,
+    identifier: string,
+    error: unknown
+  ): void => {
+    const authError =
+      error instanceof BackendAuthError
+        ? error
+        : new BackendAuthError(
+            'Administrator authentication is temporarily unavailable.',
+            502,
+            'BACKEND_AUTH_UNAVAILABLE'
+          );
+    auditStore.record({
+      actor: sanitizeLoginActor(identifier),
+      role: 'unknown',
+      action: 'admin_login',
+      target: authError.backendId,
+      outcome: 'denied',
+      requestId: req.id,
+      details: {
+        failureCode: authError.code,
+        backendId: authError.backendId,
+        authSource: 'backend'
+      }
+    });
+    logger.warn(
+      {
+        requestId: req.id,
+        identifier: sanitizeLoginActor(identifier),
+        backendId: authError.backendId,
+        failureCode: authError.code
+      },
+      'admin_login_failed'
+    );
+    sendGatewayError(
+      res,
+      authError.statusCode,
+      authError.code,
+      authError.message,
+      req.id,
+      authError.retryAfter ? { 'Retry-After': authError.retryAfter } : {}
+    );
+  };
+
+  const issueBackendSession = async (
     req: Request,
     res: Response,
     mode: 'cookie' | 'bearer'
   ): Promise<void> => {
-    const parsed = loginSchema.safeParse(req.body);
+    const parsed = backendLoginSchema.safeParse(req.body);
     if (!parsed.success) {
       validationError(req, res, parsed.error);
       return;
     }
-    const account = await auth.authenticate(parsed.data.username, parsed.data.password);
+
+    try {
+      const session = await auth.authenticateBackend({
+        identifier: parsed.data.identifier,
+        password: parsed.data.password,
+        totpCode: parsed.data.totpCode,
+        recoveryCode: parsed.data.recoveryCode,
+        requestId: req.id
+      });
+      const issued = await auth.issueToken({
+        username: session.username,
+        name: session.name,
+        role: session.role,
+        authSource: 'backend',
+        backendId: session.backend.backendId,
+        backendName: session.backend.backendName,
+        region: session.backend.region,
+        backendRole: session.backend.backendRole
+      });
+      if (mode === 'cookie') auth.setAuthCookies(res, issued);
+
+      auditStore.record({
+        actor: session.username,
+        role: session.role,
+        action: mode === 'cookie' ? 'admin_login' : 'admin_token_issued',
+        target: session.backend.backendId,
+        outcome: 'success',
+        requestId: req.id,
+        details: {
+          authSource: 'backend',
+          backendRole: session.backend.backendRole,
+          region: session.backend.region
+        }
+      });
+
+      res.status(200).json({
+        user: {
+          username: session.username,
+          name: session.name,
+          role: session.role,
+          authSource: 'backend',
+          backendId: session.backend.backendId,
+          backendName: session.backend.backendName,
+          region: session.backend.region,
+          backendRole: session.backend.backendRole,
+          expiresAt: issued.expiresAt
+        },
+        capabilities: {
+          canManageBackends: true,
+          canManageRouting: true,
+          canViewLogs: true,
+          canViewAudit: session.role === 'superadmin',
+          canManageMaintenance: session.role === 'superadmin',
+          canRevokeSessions: session.role === 'superadmin'
+        },
+        csrfToken: issued.csrfToken,
+        instanceId: config.instanceId,
+        ...(mode === 'bearer' ? { accessToken: issued.token } : {})
+      });
+    } catch (error) {
+      sendBackendAuthFailure(req, res, parsed.data.identifier, error);
+    }
+  };
+
+  const issueEmergencySession = async (
+    req: Request,
+    res: Response
+  ): Promise<void> => {
+    if (!config.emergencyAdminLoginEnabled) {
+      sendGatewayError(
+        res,
+        404,
+        'EMERGENCY_LOGIN_DISABLED',
+        'Emergency gateway login is disabled.',
+        req.id
+      );
+      return;
+    }
+    const parsed = emergencyLoginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      validationError(req, res, parsed.error);
+      return;
+    }
+    const account = await auth.authenticateEmergency(
+      parsed.data.username,
+      parsed.data.password
+    );
     if (!account) {
-      audit(auditStore, req, 'admin_login', parsed.data.username.slice(0, 64), 'denied');
+      auditStore.record({
+        actor: sanitizeLoginActor(parsed.data.username),
+        role: 'unknown',
+        action: 'admin_emergency_login',
+        target: null,
+        outcome: 'denied',
+        requestId: req.id,
+        details: { authSource: 'emergency' }
+      });
       logger.warn(
-        { requestId: req.id, username: parsed.data.username.slice(0, 64) },
-        'admin_login_failed'
+        {
+          requestId: req.id,
+          identifier: sanitizeLoginActor(parsed.data.username)
+        },
+        'emergency_admin_login_failed'
       );
       sendGatewayError(
         res,
         401,
         'INVALID_CREDENTIALS',
-        'Invalid administrator credentials.',
+        'Invalid emergency administrator credentials.',
         req.id
       );
       return;
     }
 
-    const issued = await auth.issueToken(account);
-    if (mode === 'cookie') {
-      auth.setAuthCookies(res, issued);
-    }
+    const issued = await auth.issueToken({
+      username: account.username,
+      name: account.name,
+      role: account.role,
+      authSource: 'emergency'
+    });
+    auth.setAuthCookies(res, issued);
     auditStore.record({
       actor: account.username,
       role: account.role,
-      action: mode === 'cookie' ? 'admin_login' : 'admin_token_issued',
+      action: 'admin_emergency_login',
       target: null,
       outcome: 'success',
-      requestId: req.id
+      requestId: req.id,
+      details: { authSource: 'emergency' }
     });
 
     res.status(200).json({
       user: {
         username: account.username,
+        name: account.name,
         role: account.role,
+        authSource: 'emergency',
+        backendId: null,
+        backendName: null,
+        region: null,
+        backendRole: null,
         expiresAt: issued.expiresAt
       },
       capabilities: {
@@ -192,21 +363,37 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
         canRevokeSessions: account.role === 'superadmin'
       },
       csrfToken: issued.csrfToken,
-      instanceId: config.instanceId,
-      ...(mode === 'bearer' ? { accessToken: issued.token } : {})
+      instanceId: config.instanceId
     });
   };
+
+  router.get('/auth/config', (_req, res) => {
+    res.status(200).json({
+      backendLogin: true,
+      emergencyLoginEnabled: config.emergencyAdminLoginEnabled,
+      totalBackends: registry.totalCount,
+      healthyBackends: registry.healthyCount,
+      instanceId: config.instanceId,
+      version: config.version
+    });
+  });
 
   router.post(
     '/auth/login',
     rateLimiters.login,
-    (req, res) => issueSession(req, res, 'cookie')
+    (req, res) => issueBackendSession(req, res, 'cookie')
   );
 
   router.post(
     '/auth/token',
     rateLimiters.login,
-    (req, res) => issueSession(req, res, 'bearer')
+    (req, res) => issueBackendSession(req, res, 'bearer')
+  );
+
+  router.post(
+    '/auth/emergency',
+    rateLimiters.login,
+    (req, res) => issueEmergencySession(req, res)
   );
 
   router.post('/auth/logout', (req, res) => {
@@ -215,6 +402,50 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
   });
 
   router.use(authMiddleware);
+
+  // Authenticated Server-Sent Events feed. It carries compact change
+  // notifications; the dashboard refetches the authoritative resource. This
+  // keeps the stream small and avoids duplicating sensitive request data.
+  router.get('/events', (req, res) => {
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+
+    const send = (type: string, data: unknown): void => {
+      res.write(`event: ${type}\n`);
+      res.write(
+        `data: ${JSON.stringify({ type, at: new Date().toISOString(), data })}\n\n`
+      );
+    };
+
+    res.write('retry: 5000\n\n');
+    send('snapshot', {
+      instanceId: config.instanceId,
+      strategy: balancer.strategy,
+      maintenance: stateStore.maintenance,
+      backendCount: registry.totalCount,
+      healthyBackends: registry.healthyCount
+    });
+
+    const unsubscribe = eventBus.subscribe((event) => {
+      send(event.type, event.data);
+    });
+    const heartbeat = setInterval(() => {
+      res.write(': keep-alive\n\n');
+    }, 15_000);
+    heartbeat.unref();
+
+    const cleanup = (): void => {
+      unsubscribe();
+      clearInterval(heartbeat);
+    };
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+    res.on('error', cleanup);
+  });
 
   router.get('/auth/me', (req, res) => {
     if (!req.admin) {
@@ -230,7 +461,13 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
     res.status(200).json({
       user: {
         username: req.admin.username,
+        name: req.admin.name,
         role: req.admin.role,
+        authSource: req.admin.authSource,
+        backendId: req.admin.backendId,
+        backendName: req.admin.backendName,
+        region: req.admin.region,
+        backendRole: req.admin.backendRole,
         expiresAt: req.admin.expiresAt
       },
       capabilities: {
@@ -462,7 +699,11 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
 
   router.get('/config', (_req, res) => {
     res.status(200).json({
-      ...createAdminConfigView(config, balancer.strategy),
+      ...createAdminConfigView(
+        config,
+        balancer.strategy,
+        getMongo()?.status
+      ),
       maintenance: stateStore.maintenance,
       instance: {
         id: config.instanceId,
@@ -474,11 +715,23 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
     });
   });
 
-  router.get('/audit', requireRole('superadmin'), (req, res) => {
+  router.get('/audit', requireRole('superadmin'), async (req, res) => {
     const limit = Math.max(1, Math.min(Number(req.query.limit) || 100, 500));
+    const recent = auditStore.list(limit);
+    const mongo = getMongo();
+    const durable = Boolean(mongo?.status.connected);
+    const persisted = durable ? await mongo!.listAudit(limit) : [];
+    const merged = new Map<string, (typeof recent)[number]>();
+    for (const entry of [...persisted, ...recent]) {
+      merged.set(entry.id, entry);
+    }
+    const items = [...merged.values()]
+      .sort((left, right) => right.timestamp.localeCompare(left.timestamp))
+      .slice(0, limit);
     res.status(200).json({
-      items: auditStore.list(limit),
-      capacity: auditStore.capacity
+      items,
+      capacity: auditStore.capacity,
+      durable
     });
   });
 

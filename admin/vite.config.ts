@@ -1,5 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import { fileURLToPath, URL } from 'node:url';
 
 // Render serves the same build under /admin/. Vercel serves it at the root and
 // sets VITE_BASE_PATH=/ in the project environment.
@@ -8,7 +10,12 @@ const base = configuredBase.endsWith('/') ? configuredBase : `${configuredBase}/
 
 export default defineConfig({
   base,
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url))
+    }
+  },
   server: {
     port: 5173,
     strictPort: true,
