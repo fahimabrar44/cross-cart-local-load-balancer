@@ -10,6 +10,26 @@ const STRATEGIES = [
   'LEAST_CONNECTIONS'
 ] as const;
 
+/**
+ * Production browser origins owned by Cross Cart. These are explicit
+ * first-party origins, not a wildcard. Additional origins (for example a
+ * pickup-shop or Vercel preview domain) can be supplied via CORS_ORIGINS.
+ */
+export const DEFAULT_CORS_ORIGINS = [
+  'https://admin.crosscart.com.bd',
+  'https://operations.crosscart.com.bd',
+  'https://hub.crosscart.com.bd',
+  'https://finance.crosscart.com.bd',
+  'https://support.crosscart.com.bd',
+  'https://merchant.crosscart.com.bd',
+  'https://customer.crosscart.com.bd',
+  'https://rider.crosscart.com.bd',
+  'https://locker.crosscart.com.bd',
+  'https://track.crosscart.com.bd',
+  'https://crosscart.com.bd',
+  'https://www.crosscart.com.bd'
+] as const;
+
 const DEFAULT_BACKENDS: ReadonlyArray<
   Omit<BackendConfig, 'healthPath' | 'weight' | 'enabled'>
 > = [
@@ -462,7 +482,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     authTtlSeconds: data.ADMIN_JWT_TTL_SECONDS,
     adminCookieSecure,
     statusToken,
-    corsOrigins: parseCorsOrigins(data.CORS_ORIGINS),
+    corsOrigins: [
+      ...new Set([
+        ...DEFAULT_CORS_ORIGINS,
+        ...parseCorsOrigins(data.CORS_ORIGINS)
+      ])
+    ],
     corsStrict: data.CORS_STRICT,
     rateLimitEnabled: data.RATE_LIMIT_ENABLED,
     rateLimitWindowMs: data.RATE_LIMIT_WINDOW_MS,

@@ -301,6 +301,18 @@ describe('CORS and rate limiting', () => {
     expect(preflight.headers.get('access-control-allow-methods')).toContain('POST');
     expect(upstream.apiRequestCount).toBe(0);
 
+    const builtInProductionOrigin = await fetch(`${harness.baseUrl}/api/v1/echo`, {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'https://admin.crosscart.com.bd',
+        'access-control-request-method': 'GET'
+      }
+    });
+    expect(builtInProductionOrigin.status).toBe(204);
+    expect(
+      builtInProductionOrigin.headers.get('access-control-allow-origin')
+    ).toBe('https://admin.crosscart.com.bd');
+
     const denied = await fetch(`${harness.baseUrl}/api/v1/echo`, {
       headers: { origin: 'http://evil.example' }
     });

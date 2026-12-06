@@ -714,7 +714,7 @@ WebSocket upgrade proxying is **not implemented**. The gateway supports HTTP req
 
 ### CORS
 
-- Exact allowlist from `CORS_ORIGINS`.
+- Exact allowlist from `CORS_ORIGINS`, plus the known Cross Cart production origins (admin, operations, hub, finance, support, merchant, customer, rider, locker, tracking, and the marketing root/www domains).
 - Same-origin requests and requests without an `Origin` header are allowed.
 - Same-origin is computed from `PUBLIC_BASE_URL` or request protocol + host.
 - Wildcards are rejected at startup.

@@ -277,7 +277,7 @@ The complete annotated list is in [`.env.example`](.env.example). Key variables:
 | `ADMIN_JWT_TTL_SECONDS` | `28800` | Admin session lifetime (8 hours) |
 | `ADMIN_COOKIE_SECURE` | by env | Must be `true` on HTTPS deployments |
 | `LB_STATUS_TOKEN` | empty | Optional machine token for `GET /lb/status` |
-| `CORS_ORIGINS` | empty | Exact browser origins, comma separated; `*` is rejected |
+| `CORS_ORIGINS` | empty | Extra browser origins. Known Cross Cart production origins are built in; add pickup-shop/Vercel/preview origins here. `*` is rejected |
 | `CORS_STRICT` | `true` | Reject disallowed browser origins before proxying |
 | `HEALTH_CHECK_INTERVAL_MS` | `10000` | Health sweep cadence |
 | `HEALTH_CHECK_TIMEOUT_MS` | `3000` | Per-probe timeout |
@@ -551,7 +551,7 @@ Implemented controls:
 - **JWT** HS256, issuer/audience restricted, token version for global revocation, 8-hour default lifetime.
 - **Cookies** HTTP-only, Secure in production, SameSite=Strict. CSRF token is bound into the JWT and also double-submitted.
 - **Roles** enforced server-side; superadmin-only audit/maintenance/session revocation.
-- **CORS** exact-origin allowlist; wildcard rejected; same-origin dashboard allowed; preflight handled at the gateway.
+- **CORS** exact-origin allowlist; wildcard rejected; same-origin dashboard allowed; preflight handled at the gateway. Known Cross Cart production origins are built in, and `CORS_ORIGINS` adds deployment-specific origins.
 - **Security headers** via Helmet; HSTS in production; dashboard CSP with no inline scripts.
 - **Rate limiting** for API traffic, admin APIs, and failed logins.
 - **Body limit** enforced for declared and chunked uploads while streaming.
