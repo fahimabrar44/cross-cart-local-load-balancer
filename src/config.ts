@@ -101,6 +101,7 @@ export interface Config {
   keepAliveTimeoutMs: number;
   headersTimeoutMs: number;
   agentMaxSockets: number;
+  configWarnings: string[];
 }
 
 export class ConfigError extends Error {
@@ -149,7 +150,10 @@ const envSchema = z.object({
   ADMIN_JWT_SECRET: z.string().min(32).max(512),
   ADMIN_JWT_TTL_SECONDS: intFromEnv(28_800, 300, 604_800),
   ADMIN_COOKIE_SECURE: z.string().optional(),
-  LB_STATUS_TOKEN: z.string().min(24).max(512).optional(),
+  // Optional and intentionally validated after parsing: an empty or weak
+  // operational token must not prevent the gateway from booting. A weak token
+  // is disabled (not accepted), and a warning is logged.
+  LB_STATUS_TOKEN: z.string().max(512).optional(),
 
   CORS_ORIGINS: z.string().optional(),
   CORS_STRICT: boolFromEnv(true),
@@ -419,6 +423,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     .replace(/[^A-Za-z0-9._-]/g, '-')
     .slice(0, 64);
 
+  const rawStatusToken = data.LB_STATUS_TOKEN?.trim() ?? '';
+  const statusToken = rawStatusToken.length >= 24 ? rawStatusToken : null;
+  const configWarnings: string[] = [];
+  if (rawStatusToken && rawStatusToken.length < 24) {
+    configWarnings.push(
+      'LB_STATUS_TOKEN is shorter than 24 characters and has been disabled. Set a 32+ byte random status token, or leave it empty to require admin auth for /lb/status.'
+    );
+  }
+
   return {
     nodeEnv: data.NODE_ENV,
     isProduction: data.NODE_ENV === 'production',
@@ -440,7 +453,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     jwtSecret: data.ADMIN_JWT_SECRET,
     authTtlSeconds: data.ADMIN_JWT_TTL_SECONDS,
     adminCookieSecure,
-    statusToken: data.LB_STATUS_TOKEN?.trim() || null,
+    statusToken,
     corsOrigins: parseCorsOrigins(data.CORS_ORIGINS),
     corsStrict: data.CORS_STRICT,
     rateLimitEnabled: data.RATE_LIMIT_ENABLED,
@@ -477,7 +490,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     shutdownTimeoutMs: data.SHUTDOWN_TIMEOUT_MS,
     keepAliveTimeoutMs: data.KEEP_ALIVE_TIMEOUT_MS,
     headersTimeoutMs: data.HEADERS_TIMEOUT_MS,
-    agentMaxSockets: data.AGENT_MAX_SOCKETS
+    agentMaxSockets: data.AGENT_MAX_SOCKETS,
+    configWarnings
   };
 }
 

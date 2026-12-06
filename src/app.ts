@@ -294,6 +294,9 @@ export function createGateway(
     stateStore,
     auth,
     start: () => {
+      for (const warning of config.configWarnings) {
+        logger.warn({ warning }, 'configuration_warning');
+      }
       healthMonitor.start();
       logger.info(
         {

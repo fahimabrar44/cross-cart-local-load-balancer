@@ -48,8 +48,10 @@ services:
         sync: false
       - key: ADMIN_COOKIE_SECURE
         value: "true"
+      # Render generates a strong value automatically. You can also set one
+      # manually; empty/weak values are disabled without blocking startup.
       - key: LB_STATUS_TOKEN
-        sync: false
+        generateValue: true
 
       # Optional outbound backend authentication header.
       - key: BACKEND_SHARED_SECRET

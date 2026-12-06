@@ -19,7 +19,7 @@ The integration suite spins up real loopback HTTP mock backends and a real gatew
 
 ```text
 Test Files  6 passed (6)
-Tests       31 passed (31)
+Tests       32 passed (32)
 Duration    ~6.0s
 ```
 
@@ -28,7 +28,7 @@ Duration    ~6.0s
 | `tests/balancer.test.ts` | 4 | Round Robin, concurrency, weighted, least connections |
 | `tests/health-failover.test.ts` | 5 | Health JSON validation, exclusion, recovery, all-down, readiness, circuit breaker |
 | `tests/proxy.test.ts` | 11 | Safe retries, no duplicate POST, streaming, multipart, limits, CORS, rate limit, proxy fidelity, telemetry path normalization |
-| `tests/auth.test.ts` | 8 | Login, cookies, CSRF, roles, bearer, status token, config redaction, backend disable, maintenance, revocation |
+| `tests/auth.test.ts` | 9 | Login, cookies, CSRF, roles, bearer, status token, weak-token startup safety, config redaction, backend disable, maintenance, revocation |
 | `tests/vercel-proxy.test.ts` | 2 | Vercel same-origin login/cookie/CSRF relay, path validation, missing config |
 | `tests/shutdown.test.ts` | 1 | In-flight drain + new connections refused |
 
@@ -159,7 +159,7 @@ Docker was **not installed** in the authoring environment, so `docker build` / `
 - `npm run build:server`
 - `npm run typecheck:admin`
 - `npm run build:admin`
-- `npm test` (31/31)
+- `npm test` (32/32)
 - local benchmark
 - live read-only proxy check
 

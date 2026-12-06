@@ -270,6 +270,28 @@ describe('Administrator authentication and authorization', () => {
     expect(disable.status).toBe(200);
   });
 
+  it('disables a weak optional status token instead of refusing to start', async () => {
+    const mock = await startMockBackend({ name: 'weak-token-backend' });
+    backends.push(mock);
+    const harness = await startTestGateway({
+      backends: [
+        { id: 'weak-token-backend', name: 'weak-token-backend', url: mock.url }
+      ],
+      env: { LB_STATUS_TOKEN: 'too-short' }
+    });
+    harnesses.push(harness);
+
+    expect(harness.gateway.config.statusToken).toBeNull();
+    expect(harness.gateway.config.configWarnings.join(' ')).toContain(
+      'LB_STATUS_TOKEN'
+    );
+
+    const response = await fetch(`${harness.baseUrl}/lb/status`, {
+      headers: { 'x-status-token': 'too-short' }
+    });
+    expect(response.status).toBe(401);
+  });
+
   it('revokes all administrator sessions with a global token version bump', async () => {
     const { harness } = await setup();
     const login = await harness.login(SUPER_ADMIN_USERNAME, SUPER_ADMIN_PASSWORD);

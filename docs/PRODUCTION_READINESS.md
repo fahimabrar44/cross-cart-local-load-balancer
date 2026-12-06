@@ -137,7 +137,7 @@ Do not mark LCCG-LB production-ready until every applicable item is verified in 
 
 - [ ] Staging smoke test passes (`npm run smoke`)
 - [ ] Live read-only check passes
-- [ ] Integration suite passes (31/31)
+- [ ] Integration suite passes (32/32)
 - [ ] Docker image built and tested in target environment
 - [ ] Security sign-off obtained
 - [ ] Operations owner and escalation path assigned
