@@ -385,6 +385,7 @@ export function createGateway(
           regions: [...new Set(config.backends.map((backend) => backend.region))],
           adminUiAvailable,
           statePersistence: Boolean(config.stateFile),
+          jwtSecretSource: config.jwtSecretSource,
           mongo: mongo?.status ?? null
         },
         'gateway_started'

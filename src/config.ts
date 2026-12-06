@@ -1,4 +1,13 @@
+import { randomBytes } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync
+} from 'node:fs';
 import { hostname } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { BackendConfig, LoadBalancingStrategy } from './types.js';
 
@@ -91,6 +100,8 @@ export interface Config {
   backendAuthLogoutPath: string;
   backendAuthTimeoutMs: number;
   jwtSecret: string;
+  jwtSecretSource: 'env' | 'file' | 'generated';
+  jwtSecretFile: string | null;
   authTtlSeconds: number;
   adminCookieSecure: boolean;
   statusToken: string | null;
@@ -182,7 +193,8 @@ const envSchema = z.object({
   ADMIN_PASSWORD_HASH: z.string().min(1),
   SUPER_ADMIN_USERNAME: z.string().trim().min(3).max(64),
   SUPER_ADMIN_PASSWORD_HASH: z.string().min(1),
-  ADMIN_JWT_SECRET: z.string().min(32).max(512),
+  ADMIN_JWT_SECRET: z.string().max(512).optional(),
+  ADMIN_JWT_SECRET_FILE: z.string().trim().optional(),
   ADMIN_JWT_TTL_SECONDS: intFromEnv(28_800, 300, 604_800),
   ADMIN_COOKIE_SECURE: z.string().optional(),
   // Emergency fallback only. Normal control-plane login is authenticated
@@ -443,6 +455,71 @@ function buildBackends(env: NodeJS.ProcessEnv, parsed: z.infer<typeof envSchema>
   return result.data;
 }
 
+function resolveJwtSecret(
+  rawSecret: string | undefined,
+  explicitFile: string | undefined,
+  stateFile: string | undefined
+): {
+  secret: string;
+  source: 'env' | 'file' | 'generated';
+  file: string | null;
+  warning: string | null;
+} {
+  const raw = rawSecret?.trim() ?? '';
+  const placeholder = /REPLACE_WITH|CHANGE_ME|EXAMPLE_ONLY/i.test(raw);
+
+  if (raw && !placeholder) {
+    if (raw.length < 32) {
+      throw new ConfigError(
+        'ADMIN_JWT_SECRET must contain at least 32 characters. Generate one with: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'hex\'))"'
+      );
+    }
+    return { secret: raw, source: 'env', file: null, warning: null };
+  }
+
+  const baseDir = stateFile ? dirname(resolve(stateFile)) : resolve('./data');
+  const file = explicitFile ? resolve(explicitFile) : join(baseDir, 'admin-jwt-secret');
+  const fileWarning = `ADMIN_JWT_SECRET is missing or a placeholder. Using a persistent generated secret at ${file}. Set ADMIN_JWT_SECRET explicitly to control rotation.`;
+
+  if (existsSync(file)) {
+    try {
+      const existing = readFileSync(file, 'utf8').trim();
+      if (
+        existing.length >= 32 &&
+        !/REPLACE_WITH|CHANGE_ME|EXAMPLE_ONLY/i.test(existing)
+      ) {
+        return {
+          secret: existing,
+          source: 'file',
+          file,
+          warning: fileWarning
+        };
+      }
+    } catch {
+      // Fall through and regenerate a readable secret file.
+    }
+  }
+
+  const secret = randomBytes(48).toString('hex');
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    const tempFile = `${file}.${process.pid}.tmp`;
+    writeFileSync(tempFile, `${secret}\n`, {
+      encoding: 'utf8',
+      mode: 0o600
+    });
+    renameSync(tempFile, file);
+  } catch (error) {
+    throw new ConfigError(
+      `ADMIN_JWT_SECRET is missing or a placeholder, and a persistent secret file could not be written at ${file}. Set ADMIN_JWT_SECRET explicitly. ${
+        error instanceof Error ? error.message : ''
+      }`.trim()
+    );
+  }
+
+  return { secret, source: 'generated', file, warning: fileWarning };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = envSchema.safeParse(env);
   if (!parsed.success) {
@@ -453,11 +530,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const data = parsed.data;
 
-  if (/REPLACE_WITH|CHANGE_ME|EXAMPLE_ONLY/i.test(data.ADMIN_JWT_SECRET)) {
-    throw new ConfigError(
-      'ADMIN_JWT_SECRET still contains a placeholder. Replace it in Render with a random value from: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'hex\'))"'
-    );
-  }
+  const jwt = resolveJwtSecret(
+    data.ADMIN_JWT_SECRET,
+    data.ADMIN_JWT_SECRET_FILE,
+    data.STATE_FILE
+  );
   validateCredential('ADMIN_PASSWORD_HASH', data.ADMIN_PASSWORD_HASH, true);
   validateCredential('SUPER_ADMIN_PASSWORD_HASH', data.SUPER_ADMIN_PASSWORD_HASH, true);
 
@@ -489,6 +566,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const rawStatusToken = data.LB_STATUS_TOKEN?.trim() ?? '';
   const statusToken = rawStatusToken.length >= 24 ? rawStatusToken : null;
   const configWarnings: string[] = [];
+  if (jwt.warning) configWarnings.push(jwt.warning);
   if (rawStatusToken && rawStatusToken.length < 24) {
     configWarnings.push(
       'LB_STATUS_TOKEN is shorter than 24 characters and has been disabled. Set a 32+ byte random status token, or leave it empty to require admin auth for /lb/status.'
@@ -521,7 +599,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       ? data.BACKEND_AUTH_LOGOUT_PATH
       : `/${data.BACKEND_AUTH_LOGOUT_PATH}`,
     backendAuthTimeoutMs: data.BACKEND_AUTH_TIMEOUT_MS,
-    jwtSecret: data.ADMIN_JWT_SECRET,
+    jwtSecret: jwt.secret,
+    jwtSecretSource: jwt.source,
+    jwtSecretFile: jwt.file,
     authTtlSeconds: data.ADMIN_JWT_TTL_SECONDS,
     adminCookieSecure,
     statusToken,

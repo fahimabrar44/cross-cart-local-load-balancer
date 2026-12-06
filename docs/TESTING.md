@@ -18,9 +18,9 @@ The integration suite spins up real loopback HTTP mock backends and a real gatew
 ## 2. Executed result (2026-12-06)
 
 ```text
-Test Files  7 passed (7)
-Tests       37 passed (37)
-Duration    ~20s (includes Mongo unreachable-timeout fallback)
+Test Files  8 passed (8)
+Tests       40 passed (40)
+Duration    ~17s (includes Mongo unreachable-timeout fallback)
 ```
 
 | File | Tests | Focus |
@@ -29,6 +29,7 @@ Duration    ~20s (includes Mongo unreachable-timeout fallback)
 | `tests/health-failover.test.ts` | 5 | Health JSON validation, exclusion, recovery, all-down, readiness, circuit breaker |
 | `tests/proxy.test.ts` | 11 | Safe retries, no duplicate POST, streaming, multipart, limits, CORS, rate limit, proxy fidelity, telemetry path normalization |
 | `tests/auth.test.ts` | 13 | Backend login, role mapping, 2FA, unauthorized roles, emergency fallback, cookies, CSRF, bearer, status token, config redaction, maintenance, revocation, SSE |
+| `tests/config.test.ts` | 3 | JWT secret auto-generation/reuse, explicit-secret validation |
 | `tests/mongo-fallback.test.ts` | 1 | Control plane survives an unreachable MongoDB and reports degraded persistence |
 | `tests/vercel-proxy.test.ts` | 2 | Vercel same-origin login/cookie/CSRF relay, path validation, missing config |
 | `tests/shutdown.test.ts` | 1 | In-flight drain + new connections refused |
@@ -49,6 +50,7 @@ Duration    ~20s (includes Mongo unreachable-timeout fallback)
 | Authentication | backend role mapping (`ADMIN`/`SUPER_ADMIN`), unauthorized-role rejection, 2FA challenge, emergency-login gating, missing/invalid credentials, cookie flags, CSRF, admin vs superadmin, bearer, status token |
 | Realtime | authenticated SSE snapshot/state events; anonymous stream rejected |
 | Persistence fallback | unreachable MongoDB does not stop the control plane; degraded status exposed |
+| JWT bootstrap | placeholder/blank secret generates a persistent strong secret and reuses it; explicit short secrets fail fast |
 | Rate limiting | 3 allowed / 4th 429 with `Retry-After` |
 | Request/response preservation | method, encoded query, body, auth/custom headers, status, JSON body, custom response header, cookies, CORS isolation |
 | Multipart uploads | boundary and file content preserved |
@@ -162,7 +164,7 @@ Docker was **not installed** in the authoring environment, so `docker build` / `
 - `npm run build:server`
 - `npm run typecheck:admin`
 - `npm run build:admin`
-- `npm test` (37/37)
+- `npm test` (40/40)
 - local benchmark
 - live read-only proxy check
 

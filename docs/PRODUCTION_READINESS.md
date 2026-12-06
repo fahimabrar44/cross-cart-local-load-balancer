@@ -28,7 +28,7 @@ Do not mark LCCG-LB production-ready until every applicable item is verified in 
 - [ ] Both emergency hashes generated with `npm run hash-password`
 - [ ] `ADMIN_EMERGENCY_LOGIN=false` unless break-glass access is explicitly required
 - [ ] No placeholder hashes/JWT secret in runtime environment
-- [ ] `ADMIN_JWT_SECRET` is 32+ random bytes (64 hex recommended)
+- [ ] `ADMIN_JWT_SECRET` is 32+ random bytes when explicitly set, or the auto-generated secret file is on the persistent disk (`/app/data`)
 - [ ] `LB_STATUS_TOKEN` generated for uptime monitoring
 - [ ] `BACKEND_SHARED_SECRET` generated if the backend rollout is ready
 - [ ] Optional `MONGODB_URI` points to a separate control-plane database, not the business API database
@@ -141,7 +141,7 @@ Do not mark LCCG-LB production-ready until every applicable item is verified in 
 
 - [ ] Staging smoke test passes (`npm run smoke`)
 - [ ] Live read-only check passes
-- [ ] Integration suite passes (37/37)
+- [ ] Integration suite passes (40/40)
 - [ ] Docker image built and tested in target environment
 - [ ] Security sign-off obtained
 - [ ] Operations owner and escalation path assigned
