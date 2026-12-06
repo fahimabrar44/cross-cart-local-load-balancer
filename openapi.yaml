@@ -1,0 +1,1172 @@
+openapi: 3.0.3
+info:
+  title: LCCG-LB Gateway and Admin API
+  version: 1.0.0
+  description: |
+    Central API gateway for Cross Cart Global. Business API traffic is proxied
+    transparently at all paths not reserved below. This document covers the
+    gateway system endpoints and authenticated administrative control plane.
+
+    Admin authentication supports an HTTP-only cookie (browser dashboard) with a
+    CSRF token for mutations, or a bearer token for automation. Cookie-mode
+    mutations must also send X-CSRF-Token.
+  contact:
+    name: Cross Cart Global Infrastructure
+servers:
+  - url: https://lccg-lb.onrender.com
+    description: Production
+  - url: http://localhost:10000
+    description: Local development
+tags:
+  - name: System
+  - name: Auth
+  - name: Dashboard
+  - name: Backends
+  - name: Routing
+  - name: Observability
+  - name: Administration
+
+paths:
+  /healthz:
+    get:
+      tags: [System]
+      summary: Process liveness
+      security: []
+      responses:
+        "200":
+          description: Gateway process is alive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: Gateway is shutting down
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /readyz:
+    get:
+      tags: [System]
+      summary: Gateway readiness
+      description: Ready when at least one enabled backend is healthy and circuit-eligible.
+      security: []
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+        "503":
+          description: Not ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessResponse"
+  /lb/status:
+    get:
+      tags: [System]
+      summary: Protected backend and gateway status
+      description: Requires an admin session/bearer token or X-Status-Token. Backend host URLs are omitted.
+      security:
+        - adminCookie: []
+        - adminBearer: []
+        - statusToken: []
+      responses:
+        "200":
+          description: Gateway status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /lb/admin/auth/login:
+    post:
+      tags: [Auth]
+      summary: Browser login (HTTP-only cookie + CSRF cookie)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authenticated; cookies are set
+          headers:
+            Set-Cookie:
+              description: lccg_admin (HttpOnly) and lccg_csrf
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /lb/admin/auth/token:
+    post:
+      tags: [Auth]
+      summary: Bearer token for automation
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Bearer token issued
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/LoginResponse"
+                  - type: object
+                    properties:
+                      accessToken:
+                        type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /lb/admin/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Clear admin cookies
+      security: []
+      responses:
+        "204":
+          description: Cookies cleared
+  /lb/admin/auth/me:
+    get:
+      tags: [Auth]
+      summary: Current administrator session
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      responses:
+        "200":
+          description: Session details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthMeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /lb/admin/overview:
+    get:
+      tags: [Dashboard]
+      summary: Dashboard summary, charts and recent requests
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      parameters:
+        - name: windowSec
+          in: query
+          schema:
+            type: integer
+            minimum: 60
+            maximum: 3600
+            default: 900
+        - name: bucketSec
+          in: query
+          schema:
+            type: integer
+            minimum: 10
+            maximum: 300
+            default: 30
+      responses:
+        "200":
+          description: Overview data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Overview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /lb/admin/backends:
+    get:
+      tags: [Backends]
+      summary: List backend snapshots
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      responses:
+        "200":
+          description: Backend fleet
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  generatedAt:
+                    type: string
+                    format: date-time
+                  backends:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BackendSnapshot"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /lb/admin/backends/{id}:
+    parameters:
+      - $ref: "#/components/parameters/BackendId"
+    get:
+      tags: [Backends]
+      summary: One backend snapshot
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      responses:
+        "200":
+          description: Backend
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  backend:
+                    $ref: "#/components/schemas/BackendSnapshot"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Backends]
+      summary: Enable/disable or set weight
+      description: Cookie auth requires X-CSRF-Token.
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                enabled:
+                  type: boolean
+                weight:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+      responses:
+        "200":
+          description: Updated backend
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  backend:
+                    $ref: "#/components/schemas/BackendSnapshot"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /lb/admin/backends/{id}/health-check:
+    parameters:
+      - $ref: "#/components/parameters/BackendId"
+    post:
+      tags: [Backends]
+      summary: Manually probe one backend
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Probe result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  backend:
+                    $ref: "#/components/schemas/BackendSnapshot"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /lb/admin/backends/{id}/circuit/reset:
+    parameters:
+      - $ref: "#/components/parameters/BackendId"
+    post:
+      tags: [Backends]
+      summary: Reset a backend circuit breaker and recheck health
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Reset result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  backend:
+                    $ref: "#/components/schemas/BackendSnapshot"
+                  note:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /lb/admin/health-checks:
+    post:
+      tags: [Backends]
+      summary: Run a health sweep across enabled backends
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Health sweep result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  checkedAt:
+                    type: string
+                    format: date-time
+                  backends:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BackendSnapshot"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /lb/admin/routing:
+    get:
+      tags: [Routing]
+      summary: Read current routing strategy
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      responses:
+        "200":
+          description: Strategy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Routing"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    patch:
+      tags: [Routing]
+      summary: Update routing strategy
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [strategy]
+              properties:
+                strategy:
+                  $ref: "#/components/schemas/Strategy"
+      responses:
+        "200":
+          description: Updated strategy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  strategy:
+                    $ref: "#/components/schemas/Strategy"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /lb/admin/logs:
+    get:
+      tags: [Observability]
+      summary: Bounded request log
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+        - name: outcome
+          in: query
+          schema:
+            $ref: "#/components/schemas/Outcome"
+        - name: backendId
+          in: query
+          schema:
+            type: string
+        - name: method
+          in: query
+          schema:
+            type: string
+        - name: statusClass
+          in: query
+          schema:
+            type: string
+            enum: ["2xx", "3xx", "4xx", "5xx", "aborted"]
+      responses:
+        "200":
+          description: Request log
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RequestLogEntry"
+                  filter:
+                    type: object
+                    additionalProperties: true
+                  capacity:
+                    type: integer
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /lb/admin/errors:
+    get:
+      tags: [Observability]
+      summary: Bounded gateway/backend/health error log
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: Error log
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ErrorLogEntry"
+                  capacity:
+                    type: integer
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /lb/admin/config:
+    get:
+      tags: [Observability]
+      summary: Sanitized effective gateway configuration
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      responses:
+        "200":
+          description: Safe configuration (no URLs/secrets)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminConfig"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /lb/admin/audit:
+    get:
+      tags: [Administration]
+      summary: Administrator audit trail (Super Admin)
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: Audit entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditEntry"
+                  capacity:
+                    type: integer
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /lb/admin/maintenance:
+    post:
+      tags: [Administration]
+      summary: Enable/disable maintenance mode (Super Admin)
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+                message:
+                  type: string
+                  maxLength: 300
+      responses:
+        "200":
+          description: Maintenance state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  maintenance:
+                    $ref: "#/components/schemas/Maintenance"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /lb/admin/sessions/revoke:
+    post:
+      tags: [Administration]
+      summary: Revoke all administrator sessions (Super Admin)
+      security:
+        - adminCookie: []
+        - adminBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revoked:
+                    type: boolean
+                  tokenVersion:
+                    type: integer
+                  message:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+components:
+  securitySchemes:
+    adminCookie:
+      type: apiKey
+      in: cookie
+      name: lccg_admin
+      description: Signed HTTP-only admin JWT cookie. Mutations require X-CSRF-Token.
+    adminBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    statusToken:
+      type: apiKey
+      in: header
+      name: X-Status-Token
+  parameters:
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: false
+      description: Required for cookie-authenticated mutations; ignored/optional for bearer auth.
+      schema:
+        type: string
+    BackendId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[a-z0-9][a-z0-9._-]*$"
+  responses:
+    BadRequest:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/GatewayError"
+    Unauthorized:
+      description: Authentication required or invalid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/GatewayError"
+    Forbidden:
+      description: CSRF failure or insufficient role
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/GatewayError"
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/GatewayError"
+    RateLimited:
+      description: Rate limit exceeded
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/GatewayError"
+  schemas:
+    GatewayError:
+      type: object
+      required: [error, message, statusCode, requestId]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        statusCode:
+          type: integer
+        requestId:
+          type: string
+        code:
+          type: string
+          example: ALL_BACKENDS_UNAVAILABLE
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok, shutting_down]
+        instanceId:
+          type: string
+        version:
+          type: string
+        uptimeSeconds:
+          type: integer
+        timestamp:
+          type: string
+          format: date-time
+    ReadinessResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        readyBackends:
+          type: integer
+        enabledBackends:
+          type: integer
+        totalBackends:
+          type: integer
+        shuttingDown:
+          type: boolean
+        timestamp:
+          type: string
+          format: date-time
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          maxLength: 64
+        password:
+          type: string
+          maxLength: 256
+    Role:
+      type: string
+      enum: [admin, superadmin]
+    Capabilities:
+      type: object
+      properties:
+        canManageBackends:
+          type: boolean
+        canManageRouting:
+          type: boolean
+        canViewLogs:
+          type: boolean
+        canViewAudit:
+          type: boolean
+        canManageMaintenance:
+          type: boolean
+        canRevokeSessions:
+          type: boolean
+    User:
+      type: object
+      properties:
+        username:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+        expiresAt:
+          type: string
+          format: date-time
+    LoginResponse:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        capabilities:
+          $ref: "#/components/schemas/Capabilities"
+        csrfToken:
+          type: string
+        instanceId:
+          type: string
+        accessToken:
+          type: string
+          description: Present only on /auth/token.
+    Maintenance:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        message:
+          type: string
+    AuthMeResponse:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        capabilities:
+          $ref: "#/components/schemas/Capabilities"
+        csrfToken:
+          type: string
+        authMode:
+          type: string
+          enum: [cookie, bearer]
+        instance:
+          type: object
+          properties:
+            id:
+              type: string
+            version:
+              type: string
+            strategy:
+              $ref: "#/components/schemas/Strategy"
+            maintenance:
+              $ref: "#/components/schemas/Maintenance"
+    Strategy:
+      type: string
+      enum: [ROUND_ROBIN, WEIGHTED_ROUND_ROBIN, LEAST_CONNECTIONS]
+    Routing:
+      type: object
+      properties:
+        strategy:
+          $ref: "#/components/schemas/Strategy"
+        available:
+          type: array
+          items:
+            $ref: "#/components/schemas/Strategy"
+    HealthStatus:
+      type: string
+      enum: [unknown, healthy, unhealthy]
+    CircuitState:
+      type: string
+      enum: [closed, open, half_open]
+    CircuitDetails:
+      type: object
+      properties:
+        state:
+          $ref: "#/components/schemas/CircuitState"
+        consecutiveFailures:
+          type: integer
+        openedAt:
+          type: string
+          format: date-time
+          nullable: true
+        nextProbeAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastTransitionAt:
+          type: string
+          format: date-time
+          nullable: true
+    BackendSnapshot:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        region:
+          type: string
+        host:
+          type: string
+        enabled:
+          type: boolean
+        weight:
+          type: integer
+        health:
+          $ref: "#/components/schemas/HealthStatus"
+        circuit:
+          $ref: "#/components/schemas/CircuitState"
+        circuitDetails:
+          $ref: "#/components/schemas/CircuitDetails"
+        responseTimeMs:
+          type: number
+        healthLatencyMs:
+          type: number
+          nullable: true
+        requestCount:
+          type: integer
+        successCount:
+          type: integer
+        failureCount:
+          type: integer
+        successRate:
+          type: number
+        activeConnections:
+          type: integer
+        lastHealthCheckAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastHealthCheckError:
+          type: string
+          nullable: true
+        lastSelectedAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastFailureAt:
+          type: string
+          format: date-time
+          nullable: true
+        healthCheckSuccessCount:
+          type: integer
+        healthCheckFailureCount:
+          type: integer
+    Outcome:
+      type: string
+      enum: [success, client_error, server_error, aborted]
+    RequestLogEntry:
+      type: object
+      properties:
+        requestId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        method:
+          type: string
+        path:
+          type: string
+        status:
+          type: integer
+        durationMs:
+          type: number
+        backendId:
+          type: string
+          nullable: true
+        backendName:
+          type: string
+          nullable: true
+        region:
+          type: string
+          nullable: true
+        outcome:
+          $ref: "#/components/schemas/Outcome"
+        errorCode:
+          type: string
+          nullable: true
+    ErrorLogEntry:
+      type: object
+      properties:
+        requestId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        backendId:
+          type: string
+          nullable: true
+        phase:
+          type: string
+          enum: [attempt, final, health, gateway]
+        code:
+          type: string
+        message:
+          type: string
+        method:
+          type: string
+          nullable: true
+        path:
+          type: string
+          nullable: true
+    SeriesPoint:
+      type: object
+      properties:
+        t:
+          type: integer
+          description: Epoch milliseconds
+        total:
+          type: integer
+        success:
+          type: integer
+        clientErrors:
+          type: integer
+        serverErrors:
+          type: integer
+        aborted:
+          type: integer
+        avgLatencyMs:
+          type: number
+        errorRate:
+          type: number
+    BackendTraffic:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        region:
+          type: string
+        count:
+          type: integer
+        success:
+          type: integer
+        errors:
+          type: integer
+        avgLatencyMs:
+          type: number
+        successRate:
+          type: number
+    RegionTraffic:
+      type: object
+      properties:
+        region:
+          type: string
+        count:
+          type: integer
+    Summary:
+      type: object
+      properties:
+        totalRequests:
+          type: integer
+        requestsPerMinute:
+          type: integer
+        activeBackends:
+          type: integer
+        unhealthyBackends:
+          type: integer
+        unknownBackends:
+          type: integer
+        enabledBackends:
+          type: integer
+        totalBackends:
+          type: integer
+        averageResponseTimeMs:
+          type: number
+        errorRate:
+          type: number
+        successfulRequests:
+          type: integer
+        failedRequests:
+          type: integer
+        clientErrors:
+          type: integer
+        serverErrors:
+          type: integer
+        abortedRequests:
+          type: integer
+        uptimeSeconds:
+          type: integer
+    Overview:
+      type: object
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        instance:
+          type: object
+          properties:
+            id:
+              type: string
+            version:
+              type: string
+            startedAt:
+              type: string
+              format: date-time
+            uptimeSeconds:
+              type: integer
+            strategy:
+              $ref: "#/components/schemas/Strategy"
+            maintenance:
+              $ref: "#/components/schemas/Maintenance"
+        summary:
+          $ref: "#/components/schemas/Summary"
+        series:
+          type: array
+          items:
+            $ref: "#/components/schemas/SeriesPoint"
+        trafficByBackend:
+          type: array
+          items:
+            $ref: "#/components/schemas/BackendTraffic"
+        trafficByRegion:
+          type: array
+          items:
+            $ref: "#/components/schemas/RegionTraffic"
+        backends:
+          type: array
+          items:
+            $ref: "#/components/schemas/BackendSnapshot"
+        recentRequests:
+          type: array
+          items:
+            $ref: "#/components/schemas/RequestLogEntry"
+        lastHealthSweep:
+          type: string
+          format: date-time
+          nullable: true
+    StatusResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded, unavailable]
+        timestamp:
+          type: string
+          format: date-time
+        instanceId:
+          type: string
+        version:
+          type: string
+        uptimeSeconds:
+          type: integer
+        strategy:
+          $ref: "#/components/schemas/Strategy"
+        maintenance:
+          type: boolean
+        lastHealthSweep:
+          type: string
+          format: date-time
+          nullable: true
+        summary:
+          type: object
+          properties:
+            totalBackends:
+              type: integer
+            enabledBackends:
+              type: integer
+            healthyBackends:
+              type: integer
+            unhealthyBackends:
+              type: integer
+            unknownBackends:
+              type: integer
+            servingBackends:
+              type: integer
+        backends:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    AdminConfig:
+      type: object
+      additionalProperties: true
+      properties:
+        routingStrategy:
+          $ref: "#/components/schemas/Strategy"
+        maintenance:
+          $ref: "#/components/schemas/Maintenance"
+    AuditEntry:
+      type: object
+      properties:
+        id:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        actor:
+          type: string
+        role:
+          type: string
+          enum: [admin, superadmin, unknown]
+        action:
+          type: string
+        target:
+          type: string
+          nullable: true
+        outcome:
+          type: string
+          enum: [success, denied, failure]
+        requestId:
+          type: string
+        details:
+          type: object
+          additionalProperties: true

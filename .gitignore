@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+admin/node_modules/
+
+# Builds
+dist/
+admin/dist/
+*.tsbuildinfo
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+!admin/.env.example
+*.pem
+*.key
+
+# Vercel CLI
+.vercel/
+
+# Runtime state and logs
+data/*.json
+data/*.log
+logs/
+*.log
+coverage/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Test artifacts
+test-results/
+.playwright/

@@ -1,0 +1,37 @@
+services:
+  lccg-lb:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: lccg-lb:local
+    restart: unless-stopped
+    ports:
+      - "10000:10000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      PORT: "10000"
+      TRUST_PROXY: "0"
+      ADMIN_COOKIE_SECURE: "false"
+      STATE_FILE: /app/data/gateway-state.json
+      ADMIN_UI_DIR: /app/admin/dist
+    volumes:
+      - lccg-lb-state:/app/data
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:10000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+volumes:
+  lccg-lb-state:

@@ -1,0 +1,115 @@
+import { Component, type ErrorInfo, type ReactNode } from 'react';
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation
+} from 'react-router-dom';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { ThemeProvider } from './contexts/ThemeContext';
+import { ToastProvider } from './contexts/ToastContext';
+import { Layout } from './components/Layout';
+import { PageLoader } from './components/Feedback';
+import { AccessDenied } from './components/AccessDenied';
+import { LoginPage } from './pages/LoginPage';
+import { OverviewPage } from './pages/OverviewPage';
+import { BackendsPage } from './pages/BackendsPage';
+import { LogsPage } from './pages/LogsPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { AuditPage } from './pages/AuditPage';
+
+class ErrorBoundary extends Component<
+  { children: ReactNode },
+  { error: Error | null }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error: Error): { error: Error } {
+    return { error };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error('Admin UI render failure', error, info.componentStack);
+  }
+
+  override render(): ReactNode {
+    if (this.state.error) {
+      return (
+        <div className="fatal-error">
+          <div className="fatal-icon"><AlertTriangle size={28} /></div>
+          <h1>The control plane hit an unexpected error</h1>
+          <p>{this.state.error.message}</p>
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => window.location.reload()}
+          >
+            <RefreshCw size={16} /> Reload dashboard
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function ProtectedShell() {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <PageLoader label="Verifying administrator session" />;
+  if (!user) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+  return <Layout />;
+}
+
+function SuperAdminOnly({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  if (user?.role !== 'superadmin') return <AccessDenied />;
+  return <>{children}</>;
+}
+
+function AppRoutes() {
+  const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
+  return (
+    <BrowserRouter basename={basename}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<ProtectedShell />}>
+          <Route index element={<OverviewPage />} />
+          <Route path="backends" element={<BackendsPage />} />
+          <Route path="logs" element={<LogsPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route
+            path="audit"
+            element={
+              <SuperAdminOnly>
+                <AuditPage />
+              </SuperAdminOnly>
+            }
+          />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <ThemeProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </ToastProvider>
+      </ThemeProvider>
+    </ErrorBoundary>
+  );
+}

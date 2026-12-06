@@ -1,0 +1,131 @@
+services:
+  - type: web
+    name: lccg-lb
+    runtime: docker
+    region: oregon
+    plan: 0.5c-512mb
+    dockerfilePath: ./Dockerfile
+    dockerContext: ./
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    disk:
+      name: lccg-lb-state
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: INSTANCE_ID
+        value: lccg-lb-oregon
+      - key: ADMIN_UI_DIR
+        value: /app/admin/dist
+      - key: STATE_FILE
+        value: /app/data/gateway-state.json
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: CORS_STRICT
+        value: "true"
+      - key: LB_STRATEGY
+        value: ROUND_ROBIN
+      - key: TRUST_PROXY
+        value: "3"
+
+      # Administrator credentials. Generate hashes with:
+      #   npm run hash-password -- "strong-password"
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      - key: SUPER_ADMIN_USERNAME
+        sync: false
+      - key: SUPER_ADMIN_PASSWORD_HASH
+        sync: false
+      - key: ADMIN_JWT_SECRET
+        sync: false
+      - key: ADMIN_COOKIE_SECURE
+        value: "true"
+      - key: LB_STATUS_TOKEN
+        sync: false
+
+      # Optional outbound backend authentication header.
+      - key: BACKEND_SHARED_SECRET
+        sync: false
+
+      # Existing backend fleet. Override these values if the fleet changes.
+      - key: BACKEND_1_URL
+        value: https://lccg.onrender.com
+      - key: BACKEND_1_ID
+        value: lccg
+      - key: BACKEND_1_NAME
+        value: LCCG
+      - key: BACKEND_1_REGION
+        value: Oregon
+      - key: BACKEND_2_URL
+        value: https://lccg-1.onrender.com
+      - key: BACKEND_2_ID
+        value: lccg-1
+      - key: BACKEND_2_NAME
+        value: LCCG-1
+      - key: BACKEND_2_REGION
+        value: Oregon
+      - key: BACKEND_3_URL
+        value: https://lccg-2.onrender.com
+      - key: BACKEND_3_ID
+        value: lccg-2
+      - key: BACKEND_3_NAME
+        value: LCCG-2
+      - key: BACKEND_3_REGION
+        value: Oregon
+      - key: BACKEND_4_URL
+        value: https://lccg-3.onrender.com
+      - key: BACKEND_4_ID
+        value: lccg-3
+      - key: BACKEND_4_NAME
+        value: LCCG-3
+      - key: BACKEND_4_REGION
+        value: Singapore
+      - key: BACKEND_5_URL
+        value: https://lccg-4.onrender.com
+      - key: BACKEND_5_ID
+        value: lccg-4
+      - key: BACKEND_5_NAME
+        value: LCCG-4
+      - key: BACKEND_5_REGION
+        value: Frankfurt
+
+      - key: HEALTH_CHECK_INTERVAL_MS
+        value: "10000"
+      - key: HEALTH_CHECK_TIMEOUT_MS
+        value: "3000"
+      - key: HEALTH_FAILURE_THRESHOLD
+        value: "3"
+      - key: HEALTH_RECOVERY_THRESHOLD
+        value: "2"
+      # Strict by default. Use healthy,degraded if Redis is non-critical and
+      # Render health reports degraded while MongoDB is still available.
+      - key: HEALTH_ACCEPTED_STATUSES
+        value: healthy
+      - key: HEALTH_REQUIRE_STATUS_FIELD
+        value: "true"
+      - key: RETRY_MAX_ATTEMPTS
+        value: "2"
+      - key: RETRY_METHODS
+        value: GET,HEAD
+      - key: RETRY_ON_STATUS
+        value: 502,503,504
+      - key: MAX_REQUEST_BODY_BYTES
+        value: "52428800"
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: RATE_LIMIT_MAX
+        value: "300"
+      - key: ADMIN_RATE_LIMIT_MAX
+        value: "120"
+      - key: LOG_LEVEL
+        value: info
+      - key: SHUTDOWN_TIMEOUT_MS
+        value: "25000"
