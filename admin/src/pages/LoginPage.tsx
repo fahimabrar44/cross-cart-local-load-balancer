@@ -88,7 +88,7 @@ export function LoginPage() {
           <h1>
             One gateway.
             <br />
-            <em>Five nodes.</em>
+            <em>Every node.</em>
             <br />
             Complete control.
           </h1>
@@ -134,7 +134,7 @@ export function LoginPage() {
             </svg>
             <div className="network-region-pill">
               <Globe2 size={13} />
-              Singapore · Oregon · Frankfurt
+              Oregon · Ohio · Singapore · Frankfurt
             </div>
           </div>
         </div>

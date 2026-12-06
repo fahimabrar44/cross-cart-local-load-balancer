@@ -53,7 +53,7 @@ Do not mark LCCG-LB production-ready until every applicable item is verified in 
 
 ## D. Network and CORS
 
-- [ ] All five backend URLs are correct and healthy
+- [ ] All six backend URLs are correct and healthy
 - [ ] `CORS_ORIGINS` contains every exact production frontend origin
 - [ ] No wildcard or path in CORS origins
 - [ ] Same-origin dashboard works
@@ -145,7 +145,7 @@ Do not mark LCCG-LB production-ready until every applicable item is verified in 
 
 ## Known limitations to acknowledge in the go/no-go review
 
-1. Default Round Robin is equal, not geo/latency-aware; Oregon receives 3/5 of traffic.
+1. Default Round Robin is equal, not geo/latency-aware; Oregon receives 3/6 (one-half) of traffic, with Ohio, Singapore, and Frankfurt each receiving one-sixth.
 2. WebSockets are not proxied.
 3. Metrics/logs/audit/rate limits are process-local.
 4. Admin accounts are env-managed; no 2FA or password-reset UI.

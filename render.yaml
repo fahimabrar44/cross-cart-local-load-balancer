@@ -100,6 +100,20 @@ services:
         value: LCCG-4
       - key: BACKEND_5_REGION
         value: Frankfurt
+      - key: BACKEND_6_URL
+        value: https://lccg-5.onrender.com
+      - key: BACKEND_6_ID
+        value: lccg-5
+      - key: BACKEND_6_NAME
+        value: LCCG-5
+      - key: BACKEND_6_REGION
+        value: Ohio
+      - key: BACKEND_6_HEALTH_PATH
+        value: /health
+      - key: BACKEND_6_WEIGHT
+        value: "1"
+      - key: BACKEND_6_ENABLED
+        value: "true"
 
       - key: HEALTH_CHECK_INTERVAL_MS
         value: "10000"

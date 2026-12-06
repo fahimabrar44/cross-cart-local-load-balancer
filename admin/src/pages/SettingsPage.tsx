@@ -223,7 +223,7 @@ export function SettingsPage() {
           <span>
             Round Robin distributes equally across all healthy nodes; it is not
             latency- or geography-aware. With three Oregon nodes and one each in
-            Singapore and Frankfurt, Oregon receives three-fifths of equal
+            Ohio, Singapore, and Frankfurt, Oregon receives one-half of equal
             traffic. {currentOption ? `Current selection: ${currentOption.title}.` : ''}
           </span>
         </div>

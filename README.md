@@ -1,6 +1,6 @@
 # LCCG-LB — Cross Cart Global Central API Gateway
 
-Production-oriented API gateway, load balancer, and administrative control plane for the five existing Cross Cart Global (`LCCG`) Render backends.
+Production-oriented API gateway, load balancer, and administrative control plane for the six existing Cross Cart Global (`LCCG`) Render backends.
 
 - **Runtime:** Node.js 24 LTS (Docker), TypeScript, Express 5
 - **Service:** `LCCG-LB` / Render service name `lccg-lb`
@@ -11,7 +11,7 @@ Production-oriented API gateway, load balancer, and administrative control plane
 - **Admin API:** `/lb/admin/*`
 - **Backend paths:** fully transparent; every non-reserved path/method/query/body is proxied unchanged
 
-> LCCG-LB does not modify, rebuild, or replace the existing five services. It does not connect to MongoDB and does not require Redis. It is a separate Docker Render Web Service.
+> LCCG-LB does not modify, rebuild, or replace the existing six services. It does not connect to MongoDB and does not require Redis. It is a separate Docker Render Web Service.
 
 ---
 
@@ -26,8 +26,9 @@ flowchart LR
   LB -->|Round Robin| B3[LCCG-2<br/>Oregon]
   LB -->|Round Robin| B4[LCCG-3<br/>Singapore]
   LB -->|Round Robin| B5[LCCG-4<br/>Frankfurt]
-  B1 & B2 & B3 & B4 & B5 --> DB[(Shared MongoDB<br/>unchanged)]
-  LB -. health probes .-> B1 & B2 & B3 & B4 & B5
+  LB -->|Round Robin| B6[LCCG-5<br/>Ohio]
+  B1 & B2 & B3 & B4 & B5 & B6 --> DB[(Shared MongoDB<br/>unchanged)]
+  LB -. health probes .-> B1 & B2 & B3 & B4 & B5 & B6
 ```
 
 **Data plane:** streaming reverse proxy with round robin, health gating, circuit breakers, safe retries, metrics, request logs, timeouts, body limits, and CORS/security controls.
@@ -51,6 +52,9 @@ Probed on **2026-12-06** before implementation:
 | LCCG-2 | Oregon | https://lccg-2.onrender.com | HTTP 200, JSON health contract |
 | LCCG-3 | Singapore | https://lccg-3.onrender.com | HTTP 200, JSON health contract |
 | LCCG-4 | Frankfurt | https://lccg-4.onrender.com | HTTP 200, JSON health contract |
+| LCCG-5 | Ohio | https://lccg-5.onrender.com | HTTP 200, JSON health contract (degraded/Redis-down at later check) |
+
+> LCCG-5 was added after the initial five-service probe. Its `/health` endpoint was verified live on 2026-12-06 and returned HTTP 200 with `status: "degraded"` because Redis was down while MongoDB was up.
 
 Observed health shape:
 
@@ -162,7 +166,7 @@ cross-cart-local-load-balancer/
 - Node.js **22.12+** (Node 24 LTS recommended; Docker image uses Node 24)
 - npm 10+
 - Docker Desktop / Docker Engine (optional for container run)
-- Access to the five backend URLs (or local mocks for development)
+- Access to the six backend URLs (or local mocks for development)
 
 ### 5.2 Install and build
 
@@ -405,7 +409,7 @@ Admins can switch strategies at runtime; the choice is persisted when `STATE_FIL
 
 ### Region reality (no false geo claims)
 
-The default strategy is **ordinary Round Robin**, not geo-routing and not latency-aware. Three of five nodes are in Oregon, so Oregon receives **three-fifths** of equal Round Robin traffic. The dashboard displays regions for operator visibility only; it does not claim geographic optimization.
+The default strategy is **ordinary Round Robin**, not geo-routing and not latency-aware. Three of six nodes are in Oregon (50%), with one each in Ohio, Singapore, and Frankfurt. The dashboard displays regions for operator visibility only; it does not claim geographic optimization.
 
 The architecture is ready for future region-aware, latency-aware, geo-aware, and region-failover strategies. Those require additional policy and observability inputs (client geography, region health, target latency) and are not enabled by default.
 
@@ -434,7 +438,7 @@ A backend is healthy only when:
 This specifically catches the real LCCG behavior of returning **HTTP 200 with `status: "degraded"`**. It is not a domain-only check.
 
 - Health rows show latency, last check, consecutive failures, success/failure counters, and last error in the admin UI.
-- Probes run with bounded concurrency and jitter so five services are never flooded.
+- Probes run with bounded concurrency and jitter so backend services are never flooded.
 - Unhealthy nodes are excluded from selection immediately after the threshold.
 - Recovery requires `HEALTH_RECOVERY_THRESHOLD` consecutive successes (default 2), then the circuit breaker is closed and traffic resumes automatically.
 - Manual admin checks are also available.
@@ -679,7 +683,7 @@ Do not expose the backend shared secret in frontend code. LCCG-LB adds it server
 
 The gateway is path-transparent. No existing API route needs to be recreated or prefixed.
 
-1. **Deploy LCCG-LB** and verify all five `/health` checks from the gateway dashboard.
+1. **Deploy LCCG-LB** and verify all configured `/health` checks from the gateway dashboard.
 2. **Configure CORS** for each frontend origin.
 3. **Switch clients** to the gateway base URL and verify request/response behavior in staging or with a small traffic slice.
 4. **Keep backends public temporarily** for rollback.
@@ -868,7 +872,7 @@ See [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) for the full 
 ## 20. Known limitations
 
 - **HTTP only.** WebSocket upgrades and HTTP/2 end-to-end proxying are not implemented; Render terminates TLS and HTTP/2 at its edge. Existing REST/JSON/multipart traffic is supported.
-- **No geographic or latency optimization by default.** Round Robin gives Oregon 3/5 of equal traffic.
+- **No geographic or latency optimization by default.** Round Robin gives Oregon 3/6 of equal traffic (half), with Ohio, Singapore, and Frankfurt receiving one-sixth each.
 - **Process-local telemetry and rate limits.** Multiple gateway instances do not share metrics/logs/rate-limit state or admin overrides.
 - **Health acceptance is configurable but static.** There is no per-dependency (e.g., Redis-only) routing policy.
 - **Admin accounts are environment-managed.** There is no database-backed user directory, password reset UI, or 2FA; rotate via Render env and restart.

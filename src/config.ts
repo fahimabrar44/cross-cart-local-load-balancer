@@ -42,6 +42,12 @@ const DEFAULT_BACKENDS: ReadonlyArray<
     name: 'LCCG-4',
     region: 'Frankfurt',
     url: 'https://lccg-4.onrender.com'
+  },
+  {
+    id: 'lccg-5',
+    name: 'LCCG-5',
+    region: 'Ohio',
+    url: 'https://lccg-5.onrender.com'
   }
 ];
 

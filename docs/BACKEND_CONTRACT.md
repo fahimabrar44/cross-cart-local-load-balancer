@@ -1,7 +1,7 @@
 # Existing Backend Contract Verification
 
 **Probe date:** 2026-12-06 (UTC)
-**Scope:** read-only discovery of the five existing Cross Cart Global Render services. No backend code, configuration, database, or deployment was modified.
+**Scope:** read-only discovery of the existing Cross Cart Global Render services. No backend code, configuration, database, or deployment was modified.
 
 ## 1. Endpoints probed
 
@@ -12,8 +12,9 @@
 | LCCG-2 | https://lccg-2.onrender.com | HTTP 200 |
 | LCCG-3 | https://lccg-3.onrender.com | HTTP 200 |
 | LCCG-4 | https://lccg-4.onrender.com | HTTP 200 |
+| LCCG-5 | https://lccg-5.onrender.com | HTTP 200; later `degraded` (database up, Redis down) |
 
-All five expose the same JSON health contract:
+All six expose the same JSON health contract:
 
 ```json
 {

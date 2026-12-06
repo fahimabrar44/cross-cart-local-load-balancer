@@ -2,7 +2,7 @@
 
 ## 1. Current risk
 
-The five LCCG backends are publicly reachable on `*.onrender.com` and are not modified by LCCG-LB. Until the backends enforce a shared secret or network restriction, anyone who knows a backend URL can bypass the gateway and call the API directly.
+The LCCG backends (currently six, including LCCG-5 in Ohio) are publicly reachable on `*.onrender.com` and are not modified by LCCG-LB. Until the backends enforce a shared secret or network restriction, anyone who knows a backend URL can bypass the gateway and call the API directly.
 
 This means LCCG-LB alone provides:
 
@@ -36,7 +36,7 @@ Health probes also include `X-Gateway-Secret` when configured. The remaining ste
 
 - Confirm all backend routes requiring direct access, public endpoints, webhook receivers, and health paths.
 - Note that the existing backend CORS reflects arbitrary origins. The gateway replaces CORS, but direct access still exposes the permissive behavior.
-- Capture baseline gateway metrics with the five backends warm:
+- Capture baseline gateway metrics with all six backends warm:
   - health pass rate,
   - p95 latency,
   - 4xx/5xx rate,
@@ -60,7 +60,7 @@ Health probes also include `X-Gateway-Secret` when configured. The remaining ste
 4. Verify:
    - `/healthz`, `/readyz`,
    - dashboard login for both roles,
-   - five health cards,
+   - six health cards,
    - a representative read-only `GET` through the gateway,
    - CORS preflight from each frontend origin.
 5. Do not switch all clients yet.
