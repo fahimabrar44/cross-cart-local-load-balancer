@@ -393,7 +393,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const data = parsed.data;
 
   if (/REPLACE_WITH|CHANGE_ME|EXAMPLE_ONLY/i.test(data.ADMIN_JWT_SECRET)) {
-    throw new ConfigError('ADMIN_JWT_SECRET still contains a placeholder.');
+    throw new ConfigError(
+      'ADMIN_JWT_SECRET still contains a placeholder. Replace it in Render with a random value from: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'hex\'))"'
+    );
   }
   validateCredential('ADMIN_PASSWORD_HASH', data.ADMIN_PASSWORD_HASH, true);
   validateCredential('SUPER_ADMIN_PASSWORD_HASH', data.SUPER_ADMIN_PASSWORD_HASH, true);

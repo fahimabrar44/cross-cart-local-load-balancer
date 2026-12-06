@@ -8,8 +8,12 @@ Always start with the request ID (`X-Request-Id`) and `/lb/status`. Do not paste
 
 The gateway validates all secrets and ranges. Common causes:
 
-- `ADMIN_PASSWORD_HASH` / `SUPER_ADMIN_PASSWORD_HASH` are placeholders or not scrypt format.
-- `ADMIN_JWT_SECRET` is shorter than 32 characters.
+- `ADMIN_JWT_SECRET` still contains `REPLACE_WITH`, `CHANGE_ME`, or `EXAMPLE_ONLY`, or is shorter than 32 characters. Generate and set a real value:
+  ```bash
+  node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+  ```
+  The included `render.yaml` uses `generateValue: true` for new Render Blueprint services, but an existing service with a placeholder must be edited in **Render → Environment → ADMIN_JWT_SECRET**.
+- `ADMIN_PASSWORD_HASH` / `SUPER_ADMIN_PASSWORD_HASH` are placeholders or not scrypt format. Generate each with `npm run hash-password -- "..."` and paste only the `scrypt$...` hash.
 - Admin and Super Admin usernames are identical.
 - `CORS_ORIGINS` contains `*` or a URL with a path.
 - `RETRY_METHODS` includes anything other than GET/HEAD.
