@@ -24,19 +24,7 @@ const STRATEGIES = [
  * first-party origins, not a wildcard. Additional origins (for example a
  * pickup-shop or Vercel preview domain) can be supplied via CORS_ORIGINS.
  */
-export const DEFAULT_CORS_ORIGINS = [
-  'https://admin.crosscart.com.bd',
-  'https://operations.crosscart.com.bd',
-  'https://hub.crosscart.com.bd',
-  'https://finance.crosscart.com.bd',
-  'https://support.crosscart.com.bd',
-  'https://merchant.crosscart.com.bd',
-  'https://customer.crosscart.com.bd',
-  'https://rider.crosscart.com.bd',
-  'https://locker.crosscart.com.bd',
-  'https://track.crosscart.com.bd',
-  'https://crosscart.com.bd',
-  'https://www.crosscart.com.bd'
+export const DEFAULT_CORS_ORIGINS = [ '*'
 ] as const;
 
 const DEFAULT_BACKENDS: ReadonlyArray<
