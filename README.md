@@ -298,7 +298,7 @@ The complete annotated list is in [`.env.example`](.env.example). Key variables:
 | `ADMIN_JWT_TTL_SECONDS` | `28800` | Admin session lifetime (8 hours) |
 | `ADMIN_COOKIE_SECURE` | by env | Must be `true` on HTTPS deployments |
 | `LB_STATUS_TOKEN` | empty | Optional machine token for `GET /lb/status` |
-| `CORS_ORIGINS` | empty | Extra browser origins. Known Cross Cart production origins are built in; add pickup-shop/Vercel/preview origins here. `*` is rejected |
+| `CORS_ORIGINS` | empty | Extra browser origins. Known Cross Cart custom domains and live Vercel portals are built in; add preview or future origins here. `*` is rejected |
 | `CORS_STRICT` | `true` | Reject disallowed browser origins before proxying |
 | `HEALTH_CHECK_INTERVAL_MS` | `10000` | Health sweep cadence |
 | `HEALTH_CHECK_TIMEOUT_MS` | `3000` | Per-probe timeout |
@@ -585,7 +585,7 @@ Implemented controls:
 - **JWT** HS256, issuer/audience restricted, token version for global revocation, 8-hour default lifetime. A missing/placeholder signing secret is replaced by a strong secret persisted with `0600` permissions in the state directory, or can be supplied explicitly via `ADMIN_JWT_SECRET`.
 - **Cookies** HTTP-only, Secure in production, SameSite=Strict. CSRF token is bound into the JWT and also double-submitted.
 - **Roles** enforced server-side; superadmin-only audit/maintenance/session revocation.
-- **CORS** exact-origin allowlist; wildcard rejected; same-origin dashboard allowed; preflight handled at the gateway. Known Cross Cart production origins are built in, and `CORS_ORIGINS` adds deployment-specific origins.
+- **CORS** exact-origin allowlist; wildcard rejected; same-origin dashboard allowed; preflight handled at the gateway. Known Cross Cart custom domains and live Vercel portals are built in, and `CORS_ORIGINS` adds deployment-specific origins.
 - **Security headers** via Helmet; HSTS in production; dashboard CSP with no inline scripts.
 - **Rate limiting** for API traffic, admin APIs, and failed logins.
 - **Body limit** enforced for declared and chunked uploads while streaming.
@@ -706,7 +706,7 @@ Change frontend/environment API base URLs from individual `https://lccg*.onrende
 https://YOUR-LCCG-LB.onrender.com
 ```
 
-Keep the existing `/api/v1/...` paths and `Authorization`/`X-API-Key` headers exactly as they are. Add every browser origin to `CORS_ORIGINS`.
+Keep the existing `/api/v1/...` paths and `Authorization`/`X-API-Key` headers exactly as they are. Known Cross Cart custom domains and live Vercel portals are allowed by default; add any new browser origin to `CORS_ORIGINS`.
 
 Do not expose the backend shared secret in frontend code. LCCG-LB adds it server-side.
 

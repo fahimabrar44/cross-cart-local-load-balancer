@@ -21,10 +21,35 @@ const STRATEGIES = [
 
 /**
  * Production browser origins owned by Cross Cart. These are explicit
- * first-party origins, not a wildcard. Additional origins (for example a
- * pickup-shop or Vercel preview domain) can be supplied via CORS_ORIGINS.
+ * first-party origins, not a wildcard. Both the branded custom domains and
+ * the live Vercel deployments are included so a missing CORS_ORIGINS value
+ * cannot lock a released portal out of the API. Additional origins (for
+ * example a Vercel preview domain) can be supplied via CORS_ORIGINS.
  */
-export const DEFAULT_CORS_ORIGINS = [ '*'
+export const DEFAULT_CORS_ORIGINS = [
+  // Branded production domains.
+  'https://admin.crosscart.com.bd',
+  'https://operations.crosscart.com.bd',
+  'https://hub.crosscart.com.bd',
+  'https://finance.crosscart.com.bd',
+  'https://support.crosscart.com.bd',
+  'https://merchant.crosscart.com.bd',
+  'https://customer.crosscart.com.bd',
+  'https://rider.crosscart.com.bd',
+  'https://locker.crosscart.com.bd',
+  'https://track.crosscart.com.bd',
+  'https://crosscart.com.bd',
+  'https://www.crosscart.com.bd',
+  // Live Vercel deployments.
+  'https://ccl-admin-panel.vercel.app',
+  'https://ccl-customar.vercel.app',
+  'https://ccl-marketing.vercel.app',
+  'https://ccl-tracking.vercel.app',
+  'https://finance-panel-lake.vercel.app',
+  'https://locker-panel-nine.vercel.app',
+  'https://operations-panel-three.vercel.app',
+  'https://pickup-shop-panel.vercel.app',
+  'https://support-panel-five.vercel.app'
 ] as const;
 
 const DEFAULT_BACKENDS: ReadonlyArray<

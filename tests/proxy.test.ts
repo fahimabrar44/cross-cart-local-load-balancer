@@ -313,6 +313,34 @@ describe('CORS and rate limiting', () => {
       builtInProductionOrigin.headers.get('access-control-allow-origin')
     ).toBe('https://admin.crosscart.com.bd');
 
+    for (const vercelOrigin of [
+      'https://ccl-customar.vercel.app',
+      'https://ccl-tracking.vercel.app',
+      'https://ccl-marketing.vercel.app',
+      'https://ccl-admin-panel.vercel.app',
+      'https://finance-panel-lake.vercel.app',
+      'https://pickup-shop-panel.vercel.app',
+      'https://locker-panel-nine.vercel.app',
+      'https://support-panel-five.vercel.app',
+      'https://operations-panel-three.vercel.app'
+    ]) {
+      const vercelPreflight = await fetch(`${harness.baseUrl}/api/v1/echo`, {
+        method: 'OPTIONS',
+        headers: {
+          origin: vercelOrigin,
+          'access-control-request-method': 'POST',
+          'access-control-request-headers': 'authorization,content-type'
+        }
+      });
+      expect(vercelPreflight.status).toBe(204);
+      expect(
+        vercelPreflight.headers.get('access-control-allow-origin')
+      ).toBe(vercelOrigin);
+      expect(vercelPreflight.headers.get('access-control-allow-credentials')).toBe(
+        'true'
+      );
+    }
+
     const denied = await fetch(`${harness.baseUrl}/api/v1/echo`, {
       headers: { origin: 'http://evil.example' }
     });
