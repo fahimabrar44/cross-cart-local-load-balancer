@@ -48,7 +48,21 @@ function jsonError(status, code, message) {
   );
 }
 
-function gatewayOrigin() {
+// The old LCCG Render fleet is retired. Vercel projects that still carry an
+// older GATEWAY_ORIGIN are transparently redirected to the live gateway so the
+// admin proxy never relays Render's "no-server" 404 page to the dashboard.
+const LIVE_GATEWAY_ORIGIN = 'https://cross-cart-local-load-balancer.onrender.com';
+const RETIRED_LCCG_HOSTS = new Set([
+  'lccg.onrender.com',
+  'lccg-1.onrender.com',
+  'lccg-2.onrender.com',
+  'lccg-3.onrender.com',
+  'lccg-4.onrender.com',
+  'lccg-5.onrender.com',
+  'lccg-main.onrender.com'
+]);
+
+export function gatewayOrigin() {
   const raw = (process.env.GATEWAY_ORIGIN || '').trim();
   if (!raw) return null;
   try {
@@ -58,6 +72,9 @@ function gatewayOrigin() {
       return null;
     }
     if (url.username || url.password) return null;
+    if (RETIRED_LCCG_HOSTS.has(url.hostname.toLowerCase())) {
+      return new URL(LIVE_GATEWAY_ORIGIN).origin;
+    }
     return url.origin;
   } catch {
     return null;

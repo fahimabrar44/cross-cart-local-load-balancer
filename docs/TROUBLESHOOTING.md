@@ -243,6 +243,10 @@ GATEWAY_ORIGIN=https://cross-cart-local-load-balancer.onrender.com
 
 No path, no trailing slash. Redeploy after changing it. Do not prefix it with `VITE_`; it must not be exposed to the browser.
 
+### Vercel admin proxy returns 404 `Not Found` with `x-render-routing: no-server`
+
+The Vercel project's `GATEWAY_ORIGIN` still points at a retired `lccg*.onrender.com` Render service. The proxy now migrates those retired hosts to `https://cross-cart-local-load-balancer.onrender.com` automatically; redeploy the admin project from the latest commit. You should still update `GATEWAY_ORIGIN` to the live gateway URL in Vercel Project Settings for clarity.
+
 ### Vercel admin calls fail but Render `/admin` works
 
 - `VITE_ADMIN_API_ROOT` must be `/api/gateway`.

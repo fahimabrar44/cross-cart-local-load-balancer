@@ -117,4 +117,20 @@ describe('Vercel same-origin admin proxy', () => {
     );
     expect(unconfigured.status).toBe(503);
   });
+
+  it('migrates retired lccg GATEWAY_ORIGIN values to the live gateway', async () => {
+    const { gatewayOrigin } = await import('../admin/api/gateway.js');
+
+    process.env.GATEWAY_ORIGIN = 'https://lccg-main.onrender.com';
+    expect(gatewayOrigin()).toBe('https://cross-cart-local-load-balancer.onrender.com');
+
+    process.env.GATEWAY_ORIGIN = 'https://lccg-3.onrender.com/';
+    expect(gatewayOrigin()).toBe('https://cross-cart-local-load-balancer.onrender.com');
+
+    process.env.GATEWAY_ORIGIN = 'https://ccl-control-server.example/path';
+    expect(gatewayOrigin()).toBe('https://ccl-control-server.example');
+
+    process.env.GATEWAY_ORIGIN = 'http://lccg-main.onrender.com';
+    expect(gatewayOrigin()).toBeNull();
+  });
 });
