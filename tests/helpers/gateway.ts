@@ -111,6 +111,7 @@ export async function startTestGateway(
     ADMIN_EMERGENCY_LOGIN: 'false',
     CORS_ORIGINS: 'http://allowed.example',
     CORS_STRICT: 'true',
+    CORS_ALLOW_ALL: 'false',
     RATE_LIMIT_ENABLED: 'false',
     MAX_REQUEST_BODY_BYTES: String(10 * 1024 * 1024),
     PROXY_TIMEOUT_MS: '5000',

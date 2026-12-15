@@ -29,6 +29,8 @@ services:
         sync: false
       - key: CORS_STRICT
         value: "true"
+      - key: CORS_ALLOW_ALL
+        value: "true"
       - key: LB_STRATEGY
         value: ROUND_ROBIN
       - key: TRUST_PROXY

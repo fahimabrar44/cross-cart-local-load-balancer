@@ -156,6 +156,7 @@ export interface Config {
   adminCookieSecure: boolean;
   statusToken: string | null;
   corsOrigins: string[];
+  corsAllowAll: boolean;
   corsStrict: boolean;
   rateLimitEnabled: boolean;
   rateLimitWindowMs: number;
@@ -259,6 +260,7 @@ const envSchema = z.object({
   LB_STATUS_TOKEN: z.string().max(512).optional(),
 
   CORS_ORIGINS: z.string().optional(),
+  CORS_ALLOW_ALL: boolFromEnv(true),
   CORS_STRICT: boolFromEnv(true),
 
   RATE_LIMIT_ENABLED: boolFromEnv(true),
@@ -380,6 +382,18 @@ function parseStatusList(value: string | undefined): number[] {
     throw new ConfigError('RETRY_ON_STATUS must contain only HTTP 5xx status codes');
   }
   return [...new Set(parsed)];
+}
+
+function hasWildcardCorsOrigin(value: string | undefined): boolean {
+  return (value ?? '').split(',').some((part) => part.trim() === '*');
+}
+
+function explicitCorsOrigins(value: string | undefined): string | undefined {
+  return value
+    ?.split(',')
+    .map((part) => part.trim())
+    .filter((part) => part !== '' && part !== '*')
+    .join(',');
 }
 
 function parseCorsOrigins(value: string | undefined): string[] {
@@ -726,9 +740,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     corsOrigins: [
       ...new Set([
         ...DEFAULT_CORS_ORIGINS,
-        ...parseCorsOrigins(data.CORS_ORIGINS)
+        ...parseCorsOrigins(explicitCorsOrigins(data.CORS_ORIGINS))
       ])
     ],
+    corsAllowAll: data.CORS_ALLOW_ALL || hasWildcardCorsOrigin(data.CORS_ORIGINS),
     corsStrict: data.CORS_STRICT,
     rateLimitEnabled: data.RATE_LIMIT_ENABLED,
     rateLimitWindowMs: data.RATE_LIMIT_WINDOW_MS,

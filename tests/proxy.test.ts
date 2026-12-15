@@ -281,6 +281,55 @@ describe('Request and response preservation', () => {
 });
 
 describe('CORS and rate limiting', () => {
+  it('lets any origin read public responses with a wildcard, while credentials stay first-party only', async () => {
+    const upstream = await backend('cors-public');
+    const harness = await clusterHarness([upstream], { CORS_ALLOW_ALL: 'true' });
+
+    const anyOrigin = await fetch(`${harness.baseUrl}/api/v1/echo`, {
+      headers: { origin: 'https://any-site.example' }
+    });
+    expect(anyOrigin.status).toBe(200);
+    expect(anyOrigin.headers.get('access-control-allow-origin')).toBe('*');
+    expect(anyOrigin.headers.get('access-control-allow-credentials')).toBeNull();
+
+    const anyPreflight = await fetch(`${harness.baseUrl}/api/v1/echo`, {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'https://any-site.example',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'authorization,content-type'
+      }
+    });
+    expect(anyPreflight.status).toBe(204);
+    expect(anyPreflight.headers.get('access-control-allow-origin')).toBe('*');
+    expect(anyPreflight.headers.get('access-control-allow-methods')).toContain('POST');
+    expect(anyPreflight.headers.get('access-control-allow-headers')).toContain('authorization');
+    expect(anyPreflight.headers.get('access-control-allow-credentials')).toBeNull();
+
+    const firstParty = await fetch(`${harness.baseUrl}/api/v1/echo`, {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'https://admin.crosscart.com.bd',
+        'access-control-request-method': 'GET'
+      }
+    });
+    expect(firstParty.headers.get('access-control-allow-origin')).toBe(
+      'https://admin.crosscart.com.bd'
+    );
+    expect(firstParty.headers.get('access-control-allow-credentials')).toBe('true');
+  });
+
+  it('treats CORS_ORIGINS=* as the same wildcard switch', async () => {
+    const upstream = await backend('cors-star');
+    const harness = await clusterHarness([upstream], { CORS_ORIGINS: '*' });
+
+    const response = await fetch(`${harness.baseUrl}/api/v1/echo`, {
+      headers: { origin: 'https://any-site.example' }
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBe('*');
+  });
+
   it('enforces the configured CORS allowlist and handles preflight locally', async () => {
     const upstream = await backend('cors-1');
     const harness = await clusterHarness([upstream]);

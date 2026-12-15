@@ -97,11 +97,11 @@ export function corsMiddleware(config: Config): RequestHandler {
     const requestOrigin = host
       ? normalizeOrigin(`${req.protocol}://${host}`)
       : null;
-    const allowed =
+    const trusted =
       normalized !== null &&
       (normalized === requestOrigin || allowlist.has(normalized));
 
-    if (!allowed) {
+    if (!trusted && !config.corsAllowAll) {
       if (config.corsStrict) {
         sendGatewayError(
           res,
@@ -116,8 +116,14 @@ export function corsMiddleware(config: Config): RequestHandler {
       return;
     }
 
-    res.setHeader('Access-Control-Allow-Origin', normalized);
-    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    if (trusted) {
+      res.setHeader('Access-Control-Allow-Origin', normalized);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+    } else {
+      // Public API: unlisted origins may read responses without credentials.
+      // "*" cannot be combined with credentials, so none are granted here.
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    }
     res.setHeader('Access-Control-Expose-Headers', EXPOSED_HEADERS);
 
     if (req.method === 'OPTIONS' && req.get('access-control-request-method')) {
