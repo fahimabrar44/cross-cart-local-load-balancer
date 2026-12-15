@@ -7,7 +7,7 @@
  * Vercel and relays the admin API to the Render gateway.
  *
  * Required Vercel environment variable (server-side, not VITE_):
- *   GATEWAY_ORIGIN=https://your-lccg-lb.onrender.com
+ *   GATEWAY_ORIGIN=https://cross-cart-local-load-balancer.onrender.com
  *
  * The browser sends the real admin path in X-Admin-Api-Path; the function
  * validates it and strips it before calling the fixed gateway origin.

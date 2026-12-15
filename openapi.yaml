@@ -13,7 +13,7 @@ info:
   contact:
     name: Cross Cart Global Infrastructure
 servers:
-  - url: https://lccg-main.onrender.com
+  - url: https://cross-cart-local-load-balancer.onrender.com
     description: Production
   - url: http://localhost:10000
     description: Local development

@@ -1,20 +1,19 @@
 # Existing Backend Contract Verification
 
-**Probe date:** 2026-12-06 (UTC)
+**Probe date:** 2026-12-13 (UTC)
 **Scope:** read-only discovery of the existing Cross Cart Global Render services. No backend code, configuration, database, or deployment was modified.
 
 ## 1. Endpoints probed
 
 | Backend | URL | `GET /health` |
 |---|---|---|
-| LCCG | https://lccg.onrender.com | HTTP 200 |
-| LCCG-1 | https://lccg-1.onrender.com | HTTP 200 |
-| LCCG-2 | https://lccg-2.onrender.com | HTTP 200 |
-| LCCG-3 | https://lccg-3.onrender.com | HTTP 200 |
-| LCCG-4 | https://lccg-4.onrender.com | HTTP 200 |
-| LCCG-5 | https://lccg-5.onrender.com | HTTP 200; later `degraded` (database up, Redis down) |
+| Domestic-1 | https://cross-cart-global-domistic-courier-j9zn.onrender.com | HTTP 200, `degraded` (database up, Redis down) |
+| Domestic-2 | https://cross-cart-global-domistic-courier-1-5phx.onrender.com | HTTP 200, `degraded` (database up, Redis down) |
+| Domestic-3 | https://cross-cart-global-domistic-courier-buq9.onrender.com | HTTP 200, `degraded` (database up, Redis down) |
+| Domestic-4 | https://cross-cart-global-domistic-courier-1.onrender.com | HTTP 200, `degraded` (database up, Redis down) |
+| Domestic-5 | https://cross-cart-global-domistic-courier-wz0j.onrender.com | HTTP 200, `degraded` (database up, Redis down) |
 
-All six expose the same JSON health contract:
+All five expose the same JSON health contract:
 
 ```json
 {
@@ -31,7 +30,7 @@ All six expose the same JSON health contract:
 
 Observed variants:
 
-- `LCCG-4` at one point returned **HTTP 200** with:
+- `Domestic-4` at one point returned **HTTP 200** with:
 
 ```json
 {
@@ -61,7 +60,7 @@ Health validation requires:
 1. 2xx HTTP status,
 2. valid JSON,
 3. a string `status` field,
-4. `status` contained in `HEALTH_ACCEPTED_STATUSES` (default `healthy`).
+4. `status` contained in `HEALTH_ACCEPTED_STATUSES`. The default fleet policy is `healthy,degraded` because all five domestic backends currently report `degraded` while optional Redis is unavailable and MongoDB is up.
 
 The app's `/ready`, `/live`, and `/metrics` routes were also observed in the OpenAPI document, but the health monitor uses `/health` because it is the documented existing health contract and provides dependency information.
 
@@ -77,7 +76,7 @@ The backends serve a large existing API:
 `auth`, `users`, `merchants`, `parcels`, `riders`, `attendance`, `pickups`, `deliveries`, `hubs`, `lockers`, `locker-kiosk`, `locker-bookings`, `locker-payments`, `finance`, `support`, `notifications`, `reports`, `pricing`, `routes`, `customer`, `settings`, `audit`, `returns`, `claims`, `vehicles`, `payments`, `uploads`, `public`, `site`, `address`, `webhooks`, `cod`, `settlements`, `exceptions`, `pickup-shops`, `maps`, `hub-bookings`, `locations`, `integrations`, `sms`, `search`, `ops`, `automations`, `system`.
 
 - Security scheme: HTTP bearer JWT.
-- Servers in the spec: `https://lccg.onrender.com` and `http://localhost:4000`.
+- Servers in the spec: `https://cross-cart-global-domistic-courier-j9zn.onrender.com` and `http://localhost:4000`.
 - The OpenAPI spec marks `/health` with bearer security, but the live endpoint returned health publicly without an `Authorization` header. LCCG-LB does not assume the spec's security metadata is enforced on health.
 
 Representative confirmed non-idempotent routes that are **never auto-retried** by LCCG-LB:
@@ -167,7 +166,7 @@ LCCG-LB:
 
 1. No backend routes were invented or re-prefixed. The gateway is path-transparent.
 2. `/health` is verified as a low-cost JSON contract and is used for real availability checks.
-3. `status: "degraded"` with HTTP 200 must be handled as a policy decision; default strict health excludes it.
+3. `status: "degraded"` with HTTP 200 is accepted for the domestic fleet (MongoDB up, Redis down); custom fleets can still require `healthy` only.
 4. All 656 documented API routes, Swagger UI, `/docs/json`, and backend error formats remain reachable through the gateway.
 5. Non-idempotent endpoints are protected from automatic gateway retries.
 6. Existing permissive backend CORS must be replaced at the edge; the gateway does so.

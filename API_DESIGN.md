@@ -314,8 +314,8 @@ Response `200` + `Set-Cookie`:
     "name": "Admin User",
     "role": "admin",
     "authSource": "backend",
-    "backendId": "lccg-1",
-    "backendName": "LCCG-1",
+    "backendId": "domestic-1",
+    "backendName": "Domestic-1",
     "region": "Oregon",
     "backendRole": "ADMIN",
     "expiresAt": "2026-12-06T20:52:40.000Z"
@@ -379,8 +379,8 @@ Cookie or bearer auth.
     "name": "Admin User",
     "role": "admin",
     "authSource": "backend",
-    "backendId": "lccg-1",
-    "backendName": "LCCG-1",
+    "backendId": "domestic-1",
+    "backendName": "Domestic-1",
     "region": "Oregon",
     "backendRole": "ADMIN",
     "expiresAt": "…"
@@ -918,7 +918,7 @@ Optional `STATE_FILE` JSON:
   "routingStrategy": "ROUND_ROBIN",
   "backendOverrides": {
     "lccg": { "enabled": true, "weight": 1 },
-    "lccg-4": { "enabled": false }
+    "domestic-4": { "enabled": false }
   },
   "tokenVersion": 3,
   "maintenance": {

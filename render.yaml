@@ -24,7 +24,7 @@ services:
       - key: STATE_FILE
         value: /app/data/gateway-state.json
       - key: PUBLIC_BASE_URL
-        sync: false
+        value: https://cross-cart-local-load-balancer.onrender.com
       - key: CORS_ORIGINS
         sync: false
       - key: CORS_STRICT
@@ -82,60 +82,76 @@ services:
       - key: BACKEND_SHARED_SECRET
         sync: false
 
-      # Existing backend fleet. Override these values if the fleet changes.
+      # Domestic backend fleet (five Render services). Override only if the fleet changes.
       - key: BACKEND_1_URL
-        value: https://lccg.onrender.com
+        value: https://cross-cart-global-domistic-courier-j9zn.onrender.com
       - key: BACKEND_1_ID
-        value: lccg
+        value: domestic-1
       - key: BACKEND_1_NAME
-        value: LCCG
+        value: Domestic-1
       - key: BACKEND_1_REGION
-        value: Oregon
-      - key: BACKEND_2_URL
-        value: https://lccg-1.onrender.com
-      - key: BACKEND_2_ID
-        value: lccg-1
-      - key: BACKEND_2_NAME
-        value: LCCG-1
-      - key: BACKEND_2_REGION
-        value: Oregon
-      - key: BACKEND_3_URL
-        value: https://lccg-2.onrender.com
-      - key: BACKEND_3_ID
-        value: lccg-2
-      - key: BACKEND_3_NAME
-        value: LCCG-2
-      - key: BACKEND_3_REGION
-        value: Oregon
-      - key: BACKEND_4_URL
-        value: https://lccg-3.onrender.com
-      - key: BACKEND_4_ID
-        value: lccg-3
-      - key: BACKEND_4_NAME
-        value: LCCG-3
-      - key: BACKEND_4_REGION
-        value: Singapore
-      - key: BACKEND_5_URL
-        value: https://lccg-4.onrender.com
-      - key: BACKEND_5_ID
-        value: lccg-4
-      - key: BACKEND_5_NAME
-        value: LCCG-4
-      - key: BACKEND_5_REGION
-        value: Frankfurt
-      - key: BACKEND_6_URL
-        value: https://lccg-5.onrender.com
-      - key: BACKEND_6_ID
-        value: lccg-5
-      - key: BACKEND_6_NAME
-        value: LCCG-5
-      - key: BACKEND_6_REGION
-        value: Ohio
-      - key: BACKEND_6_HEALTH_PATH
+        value: Render
+      - key: BACKEND_1_HEALTH_PATH
         value: /health
-      - key: BACKEND_6_WEIGHT
+      - key: BACKEND_1_WEIGHT
         value: "1"
-      - key: BACKEND_6_ENABLED
+      - key: BACKEND_1_ENABLED
+        value: "true"
+      - key: BACKEND_2_URL
+        value: https://cross-cart-global-domistic-courier-1-5phx.onrender.com
+      - key: BACKEND_2_ID
+        value: domestic-2
+      - key: BACKEND_2_NAME
+        value: Domestic-2
+      - key: BACKEND_2_REGION
+        value: Render
+      - key: BACKEND_2_HEALTH_PATH
+        value: /health
+      - key: BACKEND_2_WEIGHT
+        value: "1"
+      - key: BACKEND_2_ENABLED
+        value: "true"
+      - key: BACKEND_3_URL
+        value: https://cross-cart-global-domistic-courier-buq9.onrender.com
+      - key: BACKEND_3_ID
+        value: domestic-3
+      - key: BACKEND_3_NAME
+        value: Domestic-3
+      - key: BACKEND_3_REGION
+        value: Render
+      - key: BACKEND_3_HEALTH_PATH
+        value: /health
+      - key: BACKEND_3_WEIGHT
+        value: "1"
+      - key: BACKEND_3_ENABLED
+        value: "true"
+      - key: BACKEND_4_URL
+        value: https://cross-cart-global-domistic-courier-1.onrender.com
+      - key: BACKEND_4_ID
+        value: domestic-4
+      - key: BACKEND_4_NAME
+        value: Domestic-4
+      - key: BACKEND_4_REGION
+        value: Render
+      - key: BACKEND_4_HEALTH_PATH
+        value: /health
+      - key: BACKEND_4_WEIGHT
+        value: "1"
+      - key: BACKEND_4_ENABLED
+        value: "true"
+      - key: BACKEND_5_URL
+        value: https://cross-cart-global-domistic-courier-wz0j.onrender.com
+      - key: BACKEND_5_ID
+        value: domestic-5
+      - key: BACKEND_5_NAME
+        value: Domestic-5
+      - key: BACKEND_5_REGION
+        value: Render
+      - key: BACKEND_5_HEALTH_PATH
+        value: /health
+      - key: BACKEND_5_WEIGHT
+        value: "1"
+      - key: BACKEND_5_ENABLED
         value: "true"
 
       - key: HEALTH_CHECK_INTERVAL_MS
@@ -146,10 +162,10 @@ services:
         value: "3"
       - key: HEALTH_RECOVERY_THRESHOLD
         value: "2"
-      # Strict by default. Use healthy,degraded if Redis is non-critical and
-      # Render health reports degraded while MongoDB is still available.
+      # Domestic backends report degraded while optional Redis is down even
+      # when MongoDB is up, so both healthy and degraded are accepted.
       - key: HEALTH_ACCEPTED_STATUSES
-        value: healthy
+        value: healthy,degraded
       - key: HEALTH_REQUIRE_STATUS_FIELD
         value: "true"
       - key: RETRY_MAX_ATTEMPTS

@@ -13,7 +13,7 @@ The gateway validates all secrets and ranges. Common causes:
   node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
   ```
   Set **Render → Environment → ADMIN_JWT_SECRET**, or leave it blank to use the generated file.
-- `ADMIN_PASSWORD_HASH` / `SUPER_ADMIN_PASSWORD_HASH` are placeholders or not scrypt format. Generate each with `npm run hash-password -- "..."` and paste only the `scrypt$...` hash.
+- `ADMIN_PASSWORD_HASH` / `SUPER_ADMIN_PASSWORD_HASH` are placeholders or not scrypt format while `ADMIN_EMERGENCY_LOGIN=true`. Generate each with `npm run hash-password -- "..."` and paste only the `scrypt$...` hash. When `ADMIN_EMERGENCY_LOGIN=false` (default), placeholder hashes are ignored with a startup warning and do not block deployment.
 - Admin and Super Admin usernames are identical.
 - `CORS_ORIGINS` contains `*` or a URL with a path.
 - `RETRY_METHODS` includes anything other than GET/HEAD.
@@ -138,7 +138,7 @@ No backend is enabled, healthy, and circuit-eligible.
 Curl the real health endpoint directly:
 
 ```bash
-curl -fsS https://lccg-1.onrender.com/health | jq
+curl -fsS https://cross-cart-global-domistic-courier-1-5phx.onrender.com/health | jq
 ```
 
 Do not bypass the gateway for business traffic; use this only for diagnosis.
@@ -238,7 +238,7 @@ Default: 5 backends every ~10s with concurrency 2 and jitter. Do not set a very 
 Set the **server-side** Vercel environment variable:
 
 ```text
-GATEWAY_ORIGIN=https://your-lccg-lb.onrender.com
+GATEWAY_ORIGIN=https://cross-cart-local-load-balancer.onrender.com
 ```
 
 No path, no trailing slash. Redeploy after changing it. Do not prefix it with `VITE_`; it must not be exposed to the browser.
@@ -317,7 +317,7 @@ curl -sS http://localhost:10000/lb/status \
   -H "X-Status-Token: $LB_STATUS_TOKEN" | jq
 
 # direct health contract diagnosis (not business traffic)
-curl -sS https://lccg-1.onrender.com/health | jq
+curl -sS https://cross-cart-global-domistic-courier-1-5phx.onrender.com/health | jq
 
 # validate configuration by starting the gateway
 node dist/server.js

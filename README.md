@@ -1,9 +1,9 @@
 # LCCG-LB — Cross Cart Global Central API Gateway
 
-Production-oriented API gateway, load balancer, and administrative control plane for the six existing Cross Cart Global (`LCCG`) Render backends.
+Production-oriented API gateway, load balancer, and administrative control plane for the five domestic Cross Cart Global (`LCCG`) Render backends.
 
 - **Runtime:** Node.js 24 LTS (Docker), TypeScript, Express 5
-- **Service:** `LCCG-LB` / Render service name `lccg-lb` (live control plane: `https://lccg-main.onrender.com`)
+- **Service:** `LCCG-LB` / Render service name `lccg-lb` (live control plane: `https://cross-cart-local-load-balancer.onrender.com`)
 - **Region:** Oregon
 - **Port:** `10000`
 - **Health check:** `GET /healthz`
@@ -11,7 +11,7 @@ Production-oriented API gateway, load balancer, and administrative control plane
 - **Admin API:** `/lb/admin/*`
 - **Backend paths:** fully transparent; every non-reserved path/method/query/body is proxied unchanged
 
-> LCCG-LB does not modify, rebuild, or replace the existing six services. It does not use the backends' MongoDB for API traffic and does not require Redis. It is a separate Docker Render Web Service. An optional, independent MongoDB connection can be configured for the gateway's own control state and durable audit trail.
+> LCCG-LB does not modify, rebuild, or replace the five domestic services. It does not use the backends' MongoDB for API traffic and does not require Redis. It is a separate Docker Render Web Service. An optional, independent MongoDB connection can be configured for the gateway's own control state and durable audit trail.
 
 ---
 
@@ -21,16 +21,15 @@ Production-oriented API gateway, load balancer, and administrative control plane
 flowchart LR
   F[Web / Mobile / Partner Clients] -->|HTTPS| LB[LCCG-LB<br/>Central API Gateway]
   A[Admin / Super Admin] -->|/admin + /lb/admin| LB
-  LB -->|Round Robin| B1[LCCG<br/>Oregon]
-  LB -->|Round Robin| B2[LCCG-1<br/>Oregon]
-  LB -->|Round Robin| B3[LCCG-2<br/>Oregon]
-  LB -->|Round Robin| B4[LCCG-3<br/>Singapore]
-  LB -->|Round Robin| B5[LCCG-4<br/>Frankfurt]
-  LB -->|Round Robin| B6[LCCG-5<br/>Ohio]
-  B1 & B2 & B3 & B4 & B5 & B6 --> DB[(Shared API MongoDB<br/>unchanged)]
-  LB -. admin login .-> B1 & B2 & B3 & B4 & B5 & B6
+  LB -->|Round Robin| B1[Domestic-1<br/>Render]
+  LB -->|Round Robin| B2[Domestic-2<br/>Render]
+  LB -->|Round Robin| B3[Domestic-3<br/>Render]
+  LB -->|Round Robin| B4[Domestic-4<br/>Render]
+  LB -->|Round Robin| B5[Domestic-5<br/>Render]
+  B1 & B2 & B3 & B4 & B5 --> DB[(Shared API MongoDB<br/>unchanged)]
+  LB -. admin login .-> B1 & B2 & B3 & B4 & B5
   LB -. optional control state<br/>and audit .-> M[(LCCG-LB MongoDB<br/>optional)]
-  LB -. health probes .-> B1 & B2 & B3 & B4 & B5 & B6
+  LB -. health probes .-> B1 & B2 & B3 & B4 & B5
 ```
 
 **Data plane:** streaming reverse proxy with round robin, health gating, circuit breakers, safe retries, metrics, request logs, timeouts, body limits, and CORS/security controls.
@@ -43,20 +42,19 @@ flowchart LR
 
 ---
 
-## 2. Verified existing infrastructure
+## 2. Verified domestic backend infrastructure
 
-Probed on **2026-12-06** before implementation:
+Probed on **2026-12-13**:
 
 | Backend | Region | URL | `GET /health` observed |
 |---|---|---|---|
-| LCCG | Oregon | https://lccg.onrender.com | HTTP 200, JSON health contract |
-| LCCG-1 | Oregon | https://lccg-1.onrender.com | HTTP 200, JSON health contract |
-| LCCG-2 | Oregon | https://lccg-2.onrender.com | HTTP 200, JSON health contract |
-| LCCG-3 | Singapore | https://lccg-3.onrender.com | HTTP 200, JSON health contract |
-| LCCG-4 | Frankfurt | https://lccg-4.onrender.com | HTTP 200, JSON health contract |
-| LCCG-5 | Ohio | https://lccg-5.onrender.com | HTTP 200, JSON health contract (degraded/Redis-down at later check) |
+| Domestic-1 | Render | https://cross-cart-global-domistic-courier-j9zn.onrender.com | HTTP 200, `degraded` (MongoDB up, Redis down) |
+| Domestic-2 | Render | https://cross-cart-global-domistic-courier-1-5phx.onrender.com | HTTP 200, `degraded` (MongoDB up, Redis down) |
+| Domestic-3 | Render | https://cross-cart-global-domistic-courier-buq9.onrender.com | HTTP 200, `degraded` (MongoDB up, Redis down) |
+| Domestic-4 | Render | https://cross-cart-global-domistic-courier-1.onrender.com | HTTP 200, `degraded` (MongoDB up, Redis down) |
+| Domestic-5 | Render | https://cross-cart-global-domistic-courier-wz0j.onrender.com | HTTP 200, `degraded` (MongoDB up, Redis down) |
 
-> LCCG-5 was added after the initial five-service probe. Its `/health` endpoint was verified live on 2026-12-06 and returned HTTP 200 with `status: "degraded"` because Redis was down while MongoDB was up.
+> All five domestic services returned HTTP 200 with `status: "degraded"` because Redis was not configured while MongoDB was up. LCCG-LB therefore accepts `healthy,degraded` for this domestic fleet (and automatically maps stale `lccg*` env/JSON URLs from older deployments onto these five services).
 
 Observed health shape:
 
@@ -81,7 +79,7 @@ Important findings that shaped the implementation:
 4. `GET /docs` serves Swagger UI and `GET /docs/json` returned a 3.59 MB OpenAPI 3.0.3 document (`Cross Cart Bangladesh API`, **656 operations**). Paths are preserved by transparent proxying.
 5. Existing backend CORS reflects arbitrary origins with credentials. LCCG-LB replaces upstream CORS headers with its own strict allowlist.
 6. Backend rate-limit headers (`x-ratelimit-limit`, etc.) were observed; the gateway does not retry `429`.
-7. During one probe, `LCCG-4` reported `"status":"degraded"` with `redis.status = "down"` while MongoDB was up. During the later live gateway check, several backends reported degraded for the same Redis reason. This is an operational policy decision — see [Health policy](#9-health-failover-and-circuit-breaking).
+7. All five domestic backends report `"status":"degraded"` with `redis.status = "down"` while MongoDB is up. The gateway automatically accepts `healthy,degraded` when every configured backend is one of the domestic hosts; custom fleets keep their configured strictness. See [Health policy](#9-health-failover-and-circuit-breaking).
 8. Render free-tier services can cold-start longer than the required/default 3-second health timeout. Health probes keep waking them and automated recovery works, but a cold fleet may show “unhealthy” for a short period. Raise `HEALTH_CHECK_TIMEOUT_MS` for free-tier fleets.
 
 Full evidence and route groups: [`docs/BACKEND_CONTRACT.md`](docs/BACKEND_CONTRACT.md).
@@ -168,7 +166,7 @@ cross-cart-local-load-balancer/
 - Node.js **22.12+** (Node 24 LTS recommended; Docker image uses Node 24)
 - npm 10+
 - Docker Desktop / Docker Engine (optional for container run)
-- Access to the six backend URLs (or local mocks for development)
+- Access to the five domestic backend URLs (or local mocks for development)
 
 ### 5.2 Install and build
 
@@ -287,7 +285,7 @@ The complete annotated list is in [`.env.example`](.env.example). Key variables:
 | `BACKEND_n_URL/ID/NAME/REGION/HEALTH_PATH/WEIGHT/ENABLED` | See `.env.example` | Central backend registry |
 | `BACKEND_SHARED_SECRET` | empty | Optional outbound `X-Gateway-Secret` to backends/health checks |
 | `LB_STRATEGY` | `ROUND_ROBIN` | `ROUND_ROBIN`, `WEIGHTED_ROUND_ROBIN`, `LEAST_CONNECTIONS` |
-| `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` | required | Emergency fallback account. Not used for normal login while `ADMIN_EMERGENCY_LOGIN=false` |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` | required (valid scrypt hash only when `ADMIN_EMERGENCY_LOGIN=true`) | Emergency fallback account. While `ADMIN_EMERGENCY_LOGIN=false` placeholder hashes are ignored with a configuration warning so they cannot block deployment |
 | `SUPER_ADMIN_USERNAME` / `SUPER_ADMIN_PASSWORD_HASH` | required | Emergency Super Admin fallback; must differ from the admin account |
 | `ADMIN_EMERGENCY_LOGIN` | `false` | Enables `POST /lb/admin/auth/emergency` for break-glass access only |
 | `BACKEND_AUTH_LOGIN_PATH` | `/api/v1/auth/login` | Backend fleet login endpoint |
@@ -328,7 +326,7 @@ The complete annotated list is in [`.env.example`](.env.example). Key variables:
 | `METRICS_RETENTION_MS` | `3600000` | In-memory chart retention |
 | `SHUTDOWN_TIMEOUT_MS` | `25000` | Graceful drain budget |
 
-Configuration is validated at boot. Placeholder credentials, invalid scrypt hashes, wildcard CORS, unsafe retry methods, duplicate backend IDs, and malformed URLs cause a fail-fast startup error. Secrets are never printed by the validator.
+Configuration is validated at boot. Placeholder emergency credentials and invalid scrypt hashes fail fast only when `ADMIN_EMERGENCY_LOGIN=true`; wildcard CORS, unsafe retry methods, duplicate backend IDs, and malformed URLs always cause a fail-fast startup error. Secrets are never printed by the validator.
 
 ---
 
@@ -428,7 +426,7 @@ The existing API prefix (`/api/v1/...`) and all 656 observed routes pass through
 Each new request selects the next healthy, enabled, circuit-eligible backend in registry order:
 
 ```
-LCCG → LCCG-1 → LCCG-2 → LCCG-3 → LCCG-4 → repeat
+Domestic-1 → Domestic-2 → Domestic-3 → Domestic-4 → Domestic-5 → repeat
 ```
 
 Selection is synchronous inside Node's event loop, so concurrent request arrival cannot corrupt the cursor. Unhealthy, disabled, and open-circuit nodes are skipped. Retries add the failed backend to an exclusion set so another node is preferred when available.
@@ -442,7 +440,7 @@ Admins can switch strategies at runtime; the choice is persisted when `STATE_FIL
 
 ### Region reality (no false geo claims)
 
-The default strategy is **ordinary Round Robin**, not geo-routing and not latency-aware. Three of six nodes are in Oregon (50%), with one each in Ohio, Singapore, and Frankfurt. The dashboard displays regions for operator visibility only; it does not claim geographic optimization.
+The default strategy is **ordinary Round Robin**, not geo-routing and not latency-aware. All five domestic nodes receive an equal 20% share of traffic. The dashboard displays backend labels for operator visibility only; it does not claim geographic optimization.
 
 The architecture is ready for future region-aware, latency-aware, geo-aware, and region-failover strategies. Those require additional policy and observability inputs (client geography, region health, target latency) and are not enabled by default.
 
@@ -640,7 +638,7 @@ Never commit `.env` or any generated secret. The lockfiles are intentionally inc
 ```bash
 SMOKE_ADMIN_IDENTIFIER='admin@example.com' SMOKE_ADMIN_PASSWORD='...' \
 SMOKE_STATUS_TOKEN='...' \
-npm run smoke -- --url https://lccg-main.onrender.com
+npm run smoke -- --url https://cross-cart-local-load-balancer.onrender.com
 ```
 
 Do not use the admin password in shell history on shared machines; prefer a temporary environment or a password manager.
@@ -688,7 +686,7 @@ The dashboard is included in the Render Docker image at `/admin`, but it can als
 | `VITE_BASE_PATH` | `/` | Build-time public |
 | `VITE_ADMIN_API_ROOT` | `/api/gateway` | Build-time public |
 | `VITE_ADMIN_API_PROXY` | `1` | Build-time public |
-| `GATEWAY_ORIGIN` | `https://lccg-main.onrender.com` | Server-only function secret/config |
+| `GATEWAY_ORIGIN` | `https://cross-cart-local-load-balancer.onrender.com` | Server-only function secret/config |
 
 The browser calls `https://YOUR-ADMIN.vercel.app/api/gateway`; the function in `admin/api/gateway.js` relays only `/lb/admin/*` to the fixed Render gateway. It forwards cookies, CSRF and authorization headers, relays multiple `Set-Cookie` headers, strips browser Origin/Vercel headers, caps admin bodies at 1 MiB, and rejects paths outside `/lb/admin`.
 
@@ -703,7 +701,7 @@ Detailed guide: [`admin/README.md`](admin/README.md). After deploying, run the s
 Change frontend/environment API base URLs from individual `https://lccg*.onrender.com` hosts to:
 
 ```text
-https://YOUR-LCCG-LB.onrender.com
+https://cross-cart-local-load-balancer.onrender.com
 ```
 
 Keep the existing `/api/v1/...` paths and `Authorization`/`X-API-Key` headers exactly as they are. Known Cross Cart custom domains and live Vercel portals are allowed by default; add any new browser origin to `CORS_ORIGINS`.
@@ -814,7 +812,7 @@ This proves live backend connectivity, real health parsing, transparent proxying
 ### 16.4 Post-deploy smoke test
 
 ```bash
-npm run smoke -- --url https://YOUR-LCCG-LB.onrender.com \
+npm run smoke -- --url https://cross-cart-local-load-balancer.onrender.com \
   --status-token "$LB_STATUS_TOKEN"
 ```
 
@@ -910,7 +908,7 @@ See [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) for the full 
 ## 20. Known limitations
 
 - **HTTP only.** WebSocket upgrades and HTTP/2 end-to-end proxying are not implemented; Render terminates TLS and HTTP/2 at its edge. Existing REST/JSON/multipart traffic is supported.
-- **No geographic or latency optimization by default.** Round Robin gives Oregon 3/6 of equal traffic (half), with Ohio, Singapore, and Frankfurt receiving one-sixth each.
+- **No geographic or latency optimization by default.** Round Robin gives each of the five domestic backends an equal 1/5 (20%) share of traffic.
 - **Process-local telemetry and rate limits.** Multiple gateway instances do not share metrics/logs/rate-limit state. Control state and audit history can be shared through optional MongoDB, but SSE updates are process-local.
 - **Health acceptance is configurable but static.** There is no per-dependency (e.g., Redis-only) routing policy.
 - **Admin identity comes from the backend fleet.** The gateway has no separate user directory or password-reset UI; role and 2FA policy are owned by the LCCG backend. Emergency env accounts are disabled by default.

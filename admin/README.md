@@ -27,7 +27,7 @@ Set these in **Vercel → Project → Settings → Environment Variables** for P
 | `VITE_BASE_PATH` | `/` | Public build-time |
 | `VITE_ADMIN_API_ROOT` | `/api/gateway` | Public build-time |
 | `VITE_ADMIN_API_PROXY` | `1` | Public build-time |
-| `GATEWAY_ORIGIN` | `https://lccg-main.onrender.com` | Server-only |
+| `GATEWAY_ORIGIN` | `https://cross-cart-local-load-balancer.onrender.com` | Server-only |
 
 `GATEWAY_ORIGIN` must be the HTTPS Render gateway origin, with no path or trailing route. The function validates it and only proxies `/lb/admin/*`.
 
@@ -39,7 +39,7 @@ The gateway uses an HTTP-only session cookie and CSRF double-submit. Calling Ren
 
 ```text
 Browser → https://your-admin.vercel.app/api/gateway
-        → https://your-lccg-lb.onrender.com/lb/admin/*
+        → https://cross-cart-local-load-balancer.onrender.com/lb/admin/*
 ```
 
 The browser sends the target admin path in `X-Admin-Api-Path`. The function:

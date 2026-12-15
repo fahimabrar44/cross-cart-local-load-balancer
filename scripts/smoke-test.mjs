@@ -8,7 +8,7 @@ function arg(name, fallback) {
 const baseUrl = (arg('url', process.env.SMOKE_BASE_URL ?? '')).replace(/\/$/, '');
 if (!baseUrl) {
   console.error(
-    'Usage: node scripts/smoke-test.mjs --url https://lccg-main.onrender.com [--status-token TOKEN]'
+    'Usage: node scripts/smoke-test.mjs --url https://cross-cart-local-load-balancer.onrender.com [--status-token TOKEN]'
   );
   process.exit(1);
 }

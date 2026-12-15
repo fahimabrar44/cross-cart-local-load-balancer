@@ -52,46 +52,83 @@ export const DEFAULT_CORS_ORIGINS = [
   'https://support-panel-five.vercel.app'
 ] as const;
 
-const DEFAULT_BACKENDS: ReadonlyArray<
+/**
+ * Domestic API backend fleet (five Render services behind LCCG-LB).
+ * Order here is the round-robin order used by the gateway.
+ */
+export const DEFAULT_BACKENDS: ReadonlyArray<
   Omit<BackendConfig, 'healthPath' | 'weight' | 'enabled'>
 > = [
   {
-    id: 'lccg',
-    name: 'LCCG',
-    region: 'Oregon',
-    url: 'https://lccg.onrender.com'
+    id: 'domestic-1',
+    name: 'Domestic-1',
+    region: 'Render',
+    url: 'https://cross-cart-global-domistic-courier-j9zn.onrender.com'
   },
   {
-    id: 'lccg-1',
-    name: 'LCCG-1',
-    region: 'Oregon',
-    url: 'https://lccg-1.onrender.com'
+    id: 'domestic-2',
+    name: 'Domestic-2',
+    region: 'Render',
+    url: 'https://cross-cart-global-domistic-courier-1-5phx.onrender.com'
   },
   {
-    id: 'lccg-2',
-    name: 'LCCG-2',
-    region: 'Oregon',
-    url: 'https://lccg-2.onrender.com'
+    id: 'domestic-3',
+    name: 'Domestic-3',
+    region: 'Render',
+    url: 'https://cross-cart-global-domistic-courier-buq9.onrender.com'
   },
   {
-    id: 'lccg-3',
-    name: 'LCCG-3',
-    region: 'Singapore',
-    url: 'https://lccg-3.onrender.com'
+    id: 'domestic-4',
+    name: 'Domestic-4',
+    region: 'Render',
+    url: 'https://cross-cart-global-domistic-courier-1.onrender.com'
   },
   {
-    id: 'lccg-4',
-    name: 'LCCG-4',
-    region: 'Frankfurt',
-    url: 'https://lccg-4.onrender.com'
-  },
-  {
-    id: 'lccg-5',
-    name: 'LCCG-5',
-    region: 'Ohio',
-    url: 'https://lccg-5.onrender.com'
+    id: 'domestic-5',
+    name: 'Domestic-5',
+    region: 'Render',
+    url: 'https://cross-cart-global-domistic-courier-wz0j.onrender.com'
   }
 ];
+
+const DOMESTIC_BACKEND_HOSTS = new Set(
+  DEFAULT_BACKENDS.map((backend) => new URL(backend.url).hostname.toLowerCase())
+);
+
+/**
+ * The old LCCG fleet is retired. Deployments that still carry the previous
+ * Render environment variables are transparently mapped to the matching
+ * domestic backend by position instead of routing traffic to dead hosts.
+ */
+const LEGACY_BACKEND_URLS = new Set([
+  'https://lccg.onrender.com',
+  'https://lccg-1.onrender.com',
+  'https://lccg-2.onrender.com',
+  'https://lccg-3.onrender.com',
+  'https://lccg-4.onrender.com',
+  'https://lccg-5.onrender.com'
+]);
+const LEGACY_BACKEND_IDS = new Set([
+  'lccg',
+  'lccg-1',
+  'lccg-2',
+  'lccg-3',
+  'lccg-4',
+  'lccg-5'
+]);
+
+function normalizeUrlKey(value: string): string {
+  try {
+    const parsed = new URL(value.trim());
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${parsed.pathname.replace(/\/$/, '')}`;
+  } catch {
+    return value.trim().replace(/\/$/, '').toLowerCase();
+  }
+}
+
+function isLegacyBackendUrl(value: string | undefined): boolean {
+  return Boolean(value && LEGACY_BACKEND_URLS.has(normalizeUrlKey(value)));
+}
 
 export interface Config {
   nodeEnv: 'development' | 'test' | 'production';
@@ -405,12 +442,16 @@ function parsePublicBaseUrl(value: string | undefined): string | null {
   return url.origin;
 }
 
+function isPlaceholderCredential(hash: string): boolean {
+  return /REPLACE_WITH|CHANGE_ME|EXAMPLE_ONLY/i.test(hash);
+}
+
 function validateCredential(
   label: string,
   hash: string,
   placeholderCheck: boolean
 ): void {
-  if (placeholderCheck && /REPLACE_WITH|CHANGE_ME|EXAMPLE_ONLY/i.test(hash)) {
+  if (placeholderCheck && isPlaceholderCredential(hash)) {
     throw new ConfigError(
       `${label} still contains a placeholder. Generate a real value before starting.`
     );
@@ -433,15 +474,39 @@ function buildBackends(env: NodeJS.ProcessEnv, parsed: z.infer<typeof envSchema>
     if (!Array.isArray(rawBackends)) {
       throw new ConfigError('BACKENDS_JSON must be a JSON array');
     }
+    // Migrate stale legacy fleet JSON to the new domestic fleet by position.
+    rawBackends = rawBackends
+      .map((entry, index) => {
+        if (!entry || typeof entry !== 'object') return entry;
+        const legacyUrl = isLegacyBackendUrl(
+          typeof (entry as { url?: unknown }).url === 'string'
+            ? (entry as { url: string }).url
+            : undefined
+        );
+        if (!legacyUrl) return entry;
+        const replacement = DEFAULT_BACKENDS[index];
+        if (!replacement) return null;
+        return { ...(entry as Record<string, unknown>), ...replacement };
+      })
+      .filter((entry) => entry !== null);
   } else {
     rawBackends = DEFAULT_BACKENDS.map((backend, index) => {
       const n = index + 1;
+      const envUrl = env[`BACKEND_${n}_URL`]?.trim();
+      const envId = env[`BACKEND_${n}_ID`]?.trim();
+      const legacyUrl = isLegacyBackendUrl(envUrl);
+      const legacyLabels =
+        legacyUrl || Boolean(envId && LEGACY_BACKEND_IDS.has(envId.toLowerCase()));
       return {
         ...backend,
-        id: env[`BACKEND_${n}_ID`]?.trim() || backend.id,
-        name: env[`BACKEND_${n}_NAME`]?.trim() || backend.name,
-        region: env[`BACKEND_${n}_REGION`]?.trim() || backend.region,
-        url: env[`BACKEND_${n}_URL`]?.trim() || backend.url,
+        id: legacyLabels ? backend.id : envId || backend.id,
+        name: legacyLabels
+          ? backend.name
+          : env[`BACKEND_${n}_NAME`]?.trim() || backend.name,
+        region: legacyLabels
+          ? backend.region
+          : env[`BACKEND_${n}_REGION`]?.trim() || backend.region,
+        url: legacyUrl ? backend.url : envUrl || backend.url,
         healthPath: env[`BACKEND_${n}_HEALTH_PATH`]?.trim() || '/health',
         weight: env[`BACKEND_${n}_WEIGHT`]?.trim() || '1',
         enabled: env[`BACKEND_${n}_ENABLED`]?.trim() || 'true'
@@ -548,8 +613,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     data.ADMIN_JWT_SECRET_FILE,
     data.STATE_FILE
   );
-  validateCredential('ADMIN_PASSWORD_HASH', data.ADMIN_PASSWORD_HASH, true);
-  validateCredential('SUPER_ADMIN_PASSWORD_HASH', data.SUPER_ADMIN_PASSWORD_HASH, true);
+  // Local admin credentials are only used by the opt-in emergency break-glass
+  // login. When emergency login is disabled (the production default), normal
+  // login is delegated to the backend fleet, so an unset/placeholder local
+  // hash must not block deployment.
+  if (data.ADMIN_EMERGENCY_LOGIN) {
+    validateCredential('ADMIN_PASSWORD_HASH', data.ADMIN_PASSWORD_HASH, true);
+    validateCredential('SUPER_ADMIN_PASSWORD_HASH', data.SUPER_ADMIN_PASSWORD_HASH, true);
+  }
 
   if (data.ADMIN_USERNAME.toLowerCase() === data.SUPER_ADMIN_USERNAME.toLowerCase()) {
     throw new ConfigError('ADMIN_USERNAME and SUPER_ADMIN_USERNAME must be different');
@@ -580,9 +651,43 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const statusToken = rawStatusToken.length >= 24 ? rawStatusToken : null;
   const configWarnings: string[] = [];
   if (jwt.warning) configWarnings.push(jwt.warning);
+  if (
+    !data.ADMIN_EMERGENCY_LOGIN &&
+    (isPlaceholderCredential(data.ADMIN_PASSWORD_HASH) ||
+      isPlaceholderCredential(data.SUPER_ADMIN_PASSWORD_HASH))
+  ) {
+    configWarnings.push(
+      'Local ADMIN_PASSWORD_HASH/SUPER_ADMIN_PASSWORD_HASH placeholders are ignored because ADMIN_EMERGENCY_LOGIN=false. Set real scrypt hashes before enabling emergency login.'
+    );
+  }
   if (rawStatusToken && rawStatusToken.length < 24) {
     configWarnings.push(
       'LB_STATUS_TOKEN is shorter than 24 characters and has been disabled. Set a 32+ byte random status token, or leave it empty to require admin auth for /lb/status.'
+    );
+  }
+
+  // Every domestic Render backend reports "degraded" when its optional Redis
+  // add-on is absent while MongoDB is up. Without accepting degraded, a strict
+  // "healthy"-only deployment would mark the whole fleet unhealthy. This only
+  // applies when every configured backend is one of the domestic hosts, so the
+  // test suite and custom fleets keep their explicit strict behaviour.
+  const domesticFleetOnly =
+    backends.length > 0 &&
+    backends.every((backend) => {
+      try {
+        return DOMESTIC_BACKEND_HOSTS.has(new URL(backend.url).hostname.toLowerCase());
+      } catch {
+        return false;
+      }
+    });
+  if (
+    domesticFleetOnly &&
+    acceptedStatuses.length === 1 &&
+    acceptedStatuses[0] === 'healthy'
+  ) {
+    acceptedStatuses.push('degraded');
+    configWarnings.push(
+      'Domestic API backends report degraded when optional Redis is unavailable; accepting healthy,degraded for this fleet.'
     );
   }
 

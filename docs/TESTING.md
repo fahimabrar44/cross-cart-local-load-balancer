@@ -109,7 +109,7 @@ Environment: Node v26.13.1, win32 10.0.26300, 8 logical CPUs, 8 GiB RAM, loopbac
 To load a deployed gateway (with real rate limits), use a test account/origin and expect 429s:
 
 ```bash
-npm run loadtest -- --url https://YOUR-LCCG-LB.onrender.com \
+npm run loadtest -- --url https://cross-cart-local-load-balancer.onrender.com \
   --path /api/v1/public/health \
   --concurrency 50 --duration 30
 ```
@@ -151,7 +151,7 @@ Notes:
 
 ```bash
 SMOKE_ADMIN_USERNAME=... SMOKE_ADMIN_PASSWORD=... SMOKE_STATUS_TOKEN=... \
-npm run smoke -- --url https://YOUR-LCCG-LB.onrender.com
+npm run smoke -- --url https://cross-cart-local-load-balancer.onrender.com
 ```
 
 Checks liveness, readiness, dashboard HTML, optional status token, admin login, `/auth/me`, overview data, and logout. It does not send backend business writes.
